@@ -12,6 +12,7 @@ let session;
 let frame;
 let build = UI_BUILD;
 let updating = false;
+let capped = null;
 
 const say = text => {
   status.textContent = text;
@@ -19,12 +20,22 @@ const say = text => {
 };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const full = () => app.getHostContext()?.displayMode === 'fullscreen';
+// The most height the host gives the card while it is inline, when known. The
+// review fits itself into it, so the card never has to scroll inside itself.
+function room() {
+  if (full()) return null;
+  const { height, maxHeight } = app.getHostContext()?.containerDimensions ?? {};
+  return height ?? maxHeight ?? capped;
+}
+const tell = () => {
+  for (const item of frames) item.contentWindow?.postMessage({ vibeReview: 'room', height: room() }, '*');
+};
 
 function mount(html, resume) {
   const host = app.getHostContext();
   const boot = {
     resume, notify: Boolean(app.getHostCapabilities()?.message),
-    fullscreen: Boolean(host?.availableDisplayModes?.includes('fullscreen')), full: full(),
+    fullscreen: Boolean(host?.availableDisplayModes?.includes('fullscreen')), full: full(), room: room(),
   };
   const next = document.createElement('iframe');
   next.title = 'VibeReview';
@@ -39,7 +50,32 @@ function mount(html, resume) {
 function fit() {
   document.documentElement.classList.toggle('full', full());
   if (frame && !full()) frame.style.height = (frame.contentHeight ?? 0) + 'px';
+  watch();
 }
+
+// A host may keep the card shorter than it asks without saying how short. Once
+// the height it gives has settled below what the card wants, that is the limit.
+let watching;
+function watch(before) {
+  clearTimeout(watching);
+  watching = setTimeout(() => {
+    const given = innerHeight;
+    if (full() || !frame || given <= 0 || given >= (frame.contentHeight ?? 0) - 1) return;
+    if (given !== before) return watch(given);
+    if (capped === given) return;
+    capped = given;
+    tell();
+  }, 350);
+}
+// A card that changes width may be in a different place with different room.
+let wide = innerWidth;
+addEventListener('resize', () => {
+  if (innerWidth === wide) return;
+  wide = innerWidth;
+  if (capped === null) return;
+  capped = null;
+  tell();
+});
 
 // Ask a frame something and wait for its answer.
 function query(target, type, timeout = 3000) {
@@ -144,6 +180,7 @@ async function update() {
 app.onhostcontextchanged = () => {
   fit();
   for (const item of frames) item.contentWindow?.postMessage({ vibeReview: 'mode', fullscreen: full() }, '*');
+  tell();
 };
 app.ontoolresult = ({ _meta }) => {
   if (!_meta?.session) return say('Ask your agent to reopen the review in this app.');

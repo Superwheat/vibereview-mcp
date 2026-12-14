@@ -136,6 +136,7 @@ figcaption span { margin-left: auto; color: var(--muted); font-size: 12px; font-
 #workspace:has(#feedback:not([hidden])) :is(.actions, .hint) { display: none }
 #pair.panning { touch-action: none }
 #player { gap: 14px; width: min(100%, 695px); margin: 16px auto 0 }
+#trouble { max-width: 650px; margin: 14px auto 0; padding: 10px 14px; background: #33261a; color: #ffcf99; font-size: 13px; text-align: center; border-radius: 8px }
 #seek { flex: 1; min-width: 0; cursor: pointer; accent-color: var(--accent) }
 #time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px }
 #notes { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; margin: 16px 0 0 }
@@ -323,11 +324,14 @@ dd { color: var(--muted); text-align: right }
 .inline header { background: none; height: 48px; padding: 0; border: 0; gap: 8px }
 .inline .brand, .inline .slash { display: none }
 .inline main { width: 100%; padding: 10px 0 }
-.inline .viewport { max-height: 440px }
+.inline .viewport { max-height: min(440px, var(--fit, 440px)) }
 .inline #save { font-size: 12px; height: 32px; padding: 0 9px }
 @media (min-width: 511px) {
   .inline .pair { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 }
+/* A host that limits the card's height: see settle() in scripts/frame.js. */
+.inline.snug .pair { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.inline.cramped .hint { display: none }
 @media (max-width: 510px) {
   #filters button { font-size: 12px; padding: 0 6px }
   #items button { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 11px 0; gap: 6px; font-size: 13px }

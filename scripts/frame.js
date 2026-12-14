@@ -36,8 +36,45 @@ addEventListener('message', ({ source, data }) => {
     post('state', { state: api.state?.() ?? { idle: false } });
   } else if (data.vibeReview === 'mode') {
     setMode(data.fullscreen);
+    settle();
+  } else if (data.vibeReview === 'room') {
+    room = data.height;
+    settle();
   }
 });
+
+// The height the host gives the card while it is inline, when it has a limit.
+// The captures take what the rest of the card leaves of it, so the whole review
+// stays in view and the card never scrolls inside itself. When that leaves them
+// too little, stacked captures go side by side, then the hint line goes.
+let room = boot.room ?? null;
+const least = 120;
+function settle(pass = 0) {
+  const root = document.documentElement;
+  const panes = [...document.querySelectorAll('#pair .viewport')];
+  const tall = panes[0]?.offsetHeight;
+  if (!room || !tall || !root.classList.contains('inline')) {
+    root.classList.remove('snug', 'cramped');
+    return root.style.removeProperty('--fit');
+  }
+  const rows = new Set(panes.map(pane => Math.round(pane.getBoundingClientRect().top))).size;
+  const rest = document.body.scrollHeight - rows * tall;
+  const each = Math.floor((room - rest) / rows);
+  // Each step is undone only with room to spare, so the layout never flickers.
+  const change = (name, on) => {
+    if (pass > 3 || root.classList.contains(name) === on) return false;
+    root.classList.toggle(name, on);
+    settle(pass + 1);
+    return true;
+  };
+  const snug = root.classList.contains('snug');
+  const cramped = root.classList.contains('cramped');
+  if (rows > 1 && each < 150 && change('snug', true)) return;
+  if (rows === 1 && each < least && !cramped && change('cramped', true)) return;
+  if (cramped && each >= least + 60 && change('cramped', false)) return;
+  if (snug && !cramped && (room - rest - 48) / 2 >= 170 && change('snug', false)) return;
+  root.style.setProperty('--fit', Math.max(least, each) + 'px');
+}
 
 const call = (name, input) => ask('call', name, input);
 const read = request => call('review_ui', { request });
@@ -81,5 +118,7 @@ if (boot.fullscreen) {
 // The shell sizes this frame to its content while the app is inline. The body
 // is measured, not the document: a document is never shorter than its frame,
 // so the card could grow for a tall change but not shrink again after it.
-new ResizeObserver(() => post('size', { height: document.body.scrollHeight }))
-  .observe(document.body);
+new ResizeObserver(() => {
+  settle();
+  post('size', { height: document.body.scrollHeight });
+}).observe(document.body);

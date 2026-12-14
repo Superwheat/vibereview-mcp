@@ -11,7 +11,7 @@ import { Store } from './store.js';
 import { startViewer } from './viewer.js';
 
 const instructions = `Use VibeReview to show the user visual changes one by one.
-1. Before editing, capture the original state. Capture the result at the same size, camera, UI state and timing. Use real local screenshots or short matching clips. Never invent missing evidence.
+1. Before editing, capture the original state. Capture the result at the same size, camera, UI state and timing. Use real local screenshots or short matching clips; record clips as VP8 WebM or H.264 MP4, which play on every machine. Never invent missing evidence.
 2. Cover every user-visible change. Give each independent decision its own ID and a short title. Reuse a pair for related details if useful.
 3. ALWAYS point out the exact change visually inside BOTH images or videos. Supply tight highlight boxes and describe the difference. The viewer numbers and draws them. A caption alone is insufficient. Use percentages of the uncropped frame, measured from the top left. For moved elements supply both boxes. Mark the corresponding empty area for additions or removals. For video set "at" to the key moment in seconds.
 4. Call create_review with the first batch, add_changes for further batches, then show_review once. Prefer the interactive MCP App inline in chat, including in T3 Code. For display "embedded", the live review is already in chat. Do not duplicate it in a preview or static HTML. Only if show_review returns a target, use the host's built-in preview. In T3 Code call preview_status then preview_open with that target, open=true and reuseExistingTab=false. Never launch an external browser or ask the user to open a link. Only the user makes decisions.

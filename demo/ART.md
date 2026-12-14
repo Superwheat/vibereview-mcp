@@ -1,6 +1,6 @@
 # Skybound
 
-The sample screenshots and clips use a fictional game scene generated with the built-in image generation tool. The example HUD was rendered in a browser using Nunito and Lucide icons.
+The sample screenshots and clips use a fictional game scene generated with the built-in image generation tool. The example HUD was rendered in a browser using Nunito and Lucide icons. The gem in the redesigned currency counter is a hand-drawn SVG. The clips are VP8 WebM, which every machine decodes in software.
 
 ## Scene prompt
 

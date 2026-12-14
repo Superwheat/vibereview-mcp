@@ -42,6 +42,7 @@ let lastTap;
 let videos = [];
 let reels = [];
 let painting;
+let failed = false;   // The device could not decode the clips.
 
 const tiled = () => !target && groups.length > 1;
 const only = index => ({ members: [index], pairs: [boxes(item.highlights[index])] });
@@ -574,6 +575,15 @@ function run() {
   paint();
   if (reels.some(reel => !reel.paused && !reel.ended)) painting = requestAnimationFrame(run);
 }
+// Some devices cannot decode some clips: the player errors, or reaches the end
+// having shown a single frame. Say so instead of leaving a silent still.
+function stuck() {
+  if (failed || !videos.length) return;
+  failed = true;
+  pause();
+  $('player').hidden = true;
+  $('trouble').hidden = false;
+}
 // False once someone pauses, so automatic playback never overrides them.
 let wanted = false;
 export function pause() {
@@ -752,6 +762,8 @@ export function compare(next, done, fail) {
   }
   videos = [];
   reels = [];
+  failed = false;
+  $('trouble').hidden = true;
   timing.now = null;
   $('player').hidden = true;
   $('notes').replaceChildren();
@@ -816,9 +828,15 @@ export function compare(next, done, fail) {
       $('seek').max = clock.duration;
       clock.ontimeupdate = () => { if (clock.isConnected) showTime(); };
       // Clips play on their own and loop together: the longer clip restarts both.
-      clock.onended = () => { if (clock.isConnected) play(); };
+      clock.onended = () => {
+        if (!clock.isConnected) return;
+        const shown = clock.getVideoPlaybackQuality?.().totalVideoFrames;
+        if (shown < 2 && clock.duration > .5) return stuck();
+        play();
+      };
       for (const reel of reels) {
         for (const type of ['playing', 'seeked', 'timeupdate', 'pause', 'ended']) reel.addEventListener(type, run);
+        reel.addEventListener('error', stuck);
       }
       timing.now = () => clock.currentTime;
       $('player').hidden = false;
