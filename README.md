@@ -6,34 +6,43 @@ Swipe through an AI agent's visual changes inline in chat: before/after screensh
 
 ## Install
 
-Requires Node.js 22.13 or newer.
+Requires [Node.js](https://nodejs.org) 22.13 or newer and Git.
+
+```sh
+git clone https://github.com/Superwheat/vibereview-mcp
+cd vibereview-mcp
+npm ci
+```
+
+Then, from that folder, register it with your agent:
 
 ```sh
 # Claude Code
-claude mcp add vibereview -- npx -y vibereview-mcp
+claude mcp add --scope user vibereview -- node "$PWD/src/index.js"
 
 # Codex
-codex mcp add vibereview -- npx -y vibereview-mcp
+codex mcp add vibereview -- node "$PWD/src/index.js"
 ```
 
-Or add to any JSON MCP client (Cursor, Windsurf, Claude Desktop):
+Or add it to any JSON MCP client (Cursor, Windsurf, Claude Desktop) with the full path to the clone:
 
 ```json
 {
   "mcpServers": {
     "vibereview": {
-      "command": "npx",
-      "args": ["-y", "vibereview-mcp"]
+      "command": "node",
+      "args": ["/path/to/vibereview-mcp/src/index.js"]
     }
   }
 }
 ```
 
-<details>
-<summary>T3 Code, Windows, and storage</summary>
+Open a new chat afterwards. To update, run `git pull` and `npm ci` in the folder.
 
-- **T3 Code**: add an MCP server named `vibereview` with command `npx` and args `-y vibereview-mcp`, then open a new chat.
-- **Windows**: if a client cannot start `npx`, use `"command": "cmd"` and `"args": ["/c", "npx", "-y", "vibereview-mcp"]`.
+<details>
+<summary>T3 Code and storage</summary>
+
+- **T3 Code**: add an MCP server named `vibereview` with the command `node` and the full path to `src/index.js` as its argument, then open a new chat.
 - **Storage**: reviews are saved in `~/.vibereview` (set `VIBEREVIEW_HOME` to override). Your agent gets the tool workflow from the MCP server itself.
 
 </details>
