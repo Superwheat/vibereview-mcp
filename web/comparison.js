@@ -154,15 +154,18 @@ function seek(time) {
   if (!videos[0].paused && videos[1].paused && time < videos[1].duration) videos[1].play().catch(pause);
   showTime();
 }
+// False once someone pauses, so automatic playback never overrides them.
+let wanted = false;
 export function pause() {
+  wanted = false;
   videos.forEach(video => video.pause());
   $('play').querySelector('use').setAttribute('href', 'icons.svg#play');
   $('play').setAttribute('aria-label', 'Play both videos');
 }
 $('seek').oninput = () => seek(Number($('seek').value));
-$('play').onclick = async () => {
+async function play() {
   if (!videos.length) return;
-  if (!videos[0].paused) return pause();
+  wanted = true;
   if (videos[0].ended) seek(0);
   const active = videos;
   $('play').querySelector('use').setAttribute('href', 'icons.svg#pause');
@@ -172,7 +175,22 @@ $('play').onclick = async () => {
   } catch {
     if (active === videos) pause();
   }
-};
+}
+// Clips start on their own once the pair is visible and has finished moving in;
+// browsers interrupt playback that starts on hidden or moving video.
+async function autoplay() {
+  const active = videos;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await Promise.allSettled(pair.getAnimations({ subtree: true }).map(animation => animation.finished));
+    await new Promise(requestAnimationFrame);
+    if (active !== videos || !wanted) return;
+    await play();
+    if (active !== videos || !videos[0].paused) return;
+    wanted = true;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
+$('play').onclick = () => videos.length && !videos[0].paused ? pause() : play();
 
 const threshold = () => Math.min(88, pair.clientWidth * .16);
 
@@ -296,13 +314,18 @@ export function compare(item, loaded, fail) {
       const clock = videos[0];
       $('seek').max = clock.duration;
       clock.ontimeupdate = () => { if (clock.isConnected) showTime(); };
-      clock.onended = () => { if (clock.isConnected) pause(); };
+      // Clips play on their own and loop together: the longer clip restarts both.
+      clock.onended = () => { if (clock.isConnected) play(); };
       $('player').hidden = false;
-      seek(item.highlights[0].at ?? 0);
+      seek(0);
     }
     layout();
     // Reveal both sides together so the comparison never shows half a pair.
     for (const frame of frames) frame.classList.add('ready');
     loaded();
+    if (video) {
+      wanted = true;
+      autoplay();
+    }
   }).catch(fail);
 }

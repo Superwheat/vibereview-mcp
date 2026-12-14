@@ -2,7 +2,7 @@ import { App } from '@modelcontextprotocol/ext-apps/app-with-deps';
 import { api } from '../web/api.js';
 import { encodeDecisions } from '../web/wire.js';
 
-const app = new App({ name: 'VibeReview', version: '0.1.2' }, { availableDisplayModes: ['inline', 'fullscreen'] });
+const app = new App({ name: 'VibeReview', version: '0.1.3' }, { availableDisplayModes: ['inline', 'fullscreen'] });
 const types = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm' };
 
 function disconnected() {
