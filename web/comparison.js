@@ -26,7 +26,36 @@ function layout() {
       width: width + 'px', height: height + 'px',
       left: offset(w, width, centers[i].x) + 'px', top: offset(h, height, centers[i].y) + 'px',
     });
+    placeMarkers([...frame.querySelectorAll('.marker')], width, height);
   }
+}
+
+// A number sits just outside its box, so it never covers the change it points to:
+// above the box, else below, left or right of it, clear of the other boxes and
+// numbers. Only when nothing fits does it go inside the box's corner.
+function placeMarkers(markers, width, height) {
+  const gap = 5;
+  const rect = ({ x, y, width: w, height: h }) => ({
+    left: x / 100 * width, top: y / 100 * height, right: (x + w) / 100 * width, bottom: (y + h) / 100 * height,
+  });
+  const boxes = markers.map(marker => rect(marker.box));
+  const taken = [];
+  const hits = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  markers.forEach((marker, i) => {
+    const half = (marker.offsetWidth || 22) / 2;
+    const { left, top, right, bottom } = boxes[i];
+    const spots = [
+      [left + half, top - gap - half], [left + half, bottom + gap + half],
+      [left - gap - half, top + half], [right + gap + half, top + half],
+    ].map(([cx, cy]) => ({ left: cx - half, top: cy - half, right: cx + half, bottom: cy + half }));
+    const inside = spot => spot.left >= 0 && spot.right <= width && spot.top >= 0 && spot.bottom <= height;
+    const clear = spot => !boxes.some(box => hits(spot, box)) && !taken.some(other => hits(spot, other));
+    const spot = spots.find(s => inside(s) && clear(s)) ?? spots.find(inside)
+      ?? { left: left + gap, top: top + gap, right: left + gap + 2 * half, bottom: top + gap + 2 * half };
+    taken.push(spot);
+    marker.style.left = clamp(spot.left + half, half, width - half) + 'px';
+    marker.style.top = clamp(spot.top + half, half, height - half) + 'px';
+  });
 }
 new ResizeObserver(layout).observe(pair);
 
@@ -91,8 +120,7 @@ function annotate({ before, after = before, label, at }, index) {
     Object.assign(mark.style, { left: x + '%', top: y + '%', width: width + '%', height: height + '%' });
     const pin = marker.cloneNode(true);
     pin.setAttribute('aria-hidden', 'true');
-    pin.style.left = `clamp(12px, ${x < 4 ? x + width : x}%, 100% - 12px)`;
-    pin.style.top = `clamp(12px, ${y}%, 100% - 12px)`;
+    pin.box = { x, y, width, height };
     frames[side].append(mark, pin);
   });
   const button = document.createElement('button');
