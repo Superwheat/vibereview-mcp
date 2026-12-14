@@ -1,0 +1,280 @@
+import { api } from './api.js';
+import { drawMarks } from './annotate.js';
+import { settle, track } from './motion.js';
+
+const $ = id => document.getElementById(id);
+const pair = $('pair');
+const frames = [...pair.querySelectorAll('.frame')];
+const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
+const offset = (view, size, center) => size <= view ? (view - size) / 2 : clamp(view / 2 - size * center, view - size, 0);
+let zoom = 1;
+let drag;
+let lastTap;
+let videos = [];
+let centers;
+
+function layout() {
+  for (const [i, frame] of frames.entries()) {
+    const media = frame.firstElementChild;
+    if (!media) continue;
+    const ratio = (media.naturalWidth || media.videoWidth) / (media.naturalHeight || media.videoHeight);
+    if (!ratio) continue;
+    const { clientWidth: w, clientHeight: h } = frame.parentElement;
+    const width = Math.min(w, h * ratio) * zoom;
+    const height = width / ratio;
+    Object.assign(frame.style, {
+      width: width + 'px', height: height + 'px',
+      left: offset(w, width, centers[i].x) + 'px', top: offset(h, height, centers[i].y) + 'px',
+    });
+  }
+}
+new ResizeObserver(layout).observe(pair);
+
+function setZoom(value, boxes) {
+  zoom = value < 1.005 ? 1 : Math.min(value, 8);
+  if (zoom === 1) centers = frames.map(() => ({ x: .5, y: .5 }));
+  if (boxes) centers = boxes.map(b => ({ x: (b.x + b.width / 2) / 100, y: (b.y + b.height / 2) / 100 }));
+  $('scale').textContent = Math.round(100 * zoom) + '%';
+  $('minus').disabled = zoom === 1;
+  $('plus').disabled = zoom === 8;
+  pair.classList.toggle('panning', zoom > 1);
+  const gesture = matchMedia('(pointer: coarse)').matches ? 'Double-tap' : 'Scroll';
+  $('hint').textContent = zoom > 1
+    ? 'Drag to pan both views. Double-tap or zoom out to swipe.'
+    : `Swipe left to reject or right to approve. Tap or hold and draw to point something out. ${gesture} to zoom.`;
+  for (const button of $('notes').children) {
+    const focused = button.boxes === boxes;
+    button.setAttribute('aria-pressed', focused);
+    button.querySelector('use').setAttribute('href', 'icons.svg#zoom-' + (focused ? 'out' : 'in'));
+  }
+  layout();
+}
+
+// Keep the same point under the pointer in both panes, even after panning.
+function viewCenter(frame, x = .5, y = .5) {
+  return {
+    x: (frame.parentElement.clientWidth * x - frame.offsetLeft) / frame.offsetWidth,
+    y: (frame.parentElement.clientHeight * y - frame.offsetTop) / frame.offsetHeight,
+  };
+}
+function zoomAt(view, event, value) {
+  const next = clamp(value, 1, 8);
+  if (next === zoom) return;
+  const rect = view.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width - .5;
+  const y = (event.clientY - rect.top) / rect.height - .5;
+  const shift = 1 - zoom / next;
+  centers = frames.map(frame => viewCenter(frame, .5 + x * shift, .5 + y * shift));
+  setZoom(next);
+}
+$('scale').onclick = () => setZoom(1);
+$('plus').onclick = () => setZoom(zoom * 1.5);
+$('minus').onclick = () => setZoom(zoom / 1.5);
+$('highlights').onclick = () => {
+  $('highlights').setAttribute('aria-pressed', !pair.classList.toggle('unmarked'));
+};
+$('expand').onclick = () => {
+  const expanded = document.body.classList.toggle('expanded');
+  $('expand').setAttribute('aria-pressed', expanded);
+  $('expand').querySelector('use').setAttribute('href', 'icons.svg#' + (expanded ? 'minimize' : 'maximize'));
+};
+
+function annotate({ before, after = before, label, at }, index) {
+  const boxes = [before, after];
+  const marker = document.createElement('span');
+  marker.className = 'marker';
+  marker.textContent = index + 1;
+  boxes.forEach(({ x, y, width, height }, side) => {
+    const mark = document.createElement('div');
+    mark.className = 'mark';
+    mark.setAttribute('aria-hidden', 'true');
+    Object.assign(mark.style, { left: x + '%', top: y + '%', width: width + '%', height: height + '%' });
+    const pin = marker.cloneNode(true);
+    pin.setAttribute('aria-hidden', 'true');
+    pin.style.left = `clamp(12px, ${x < 4 ? x + width : x}%, 100% - 12px)`;
+    pin.style.top = `clamp(12px, ${y}%, 100% - 12px)`;
+    frames[side].append(mark, pin);
+  });
+  const button = document.createElement('button');
+  button.className = 'plain';
+  button.title = 'Focus on this change';
+  button.boxes = boxes;
+  button.innerHTML = '<svg><use href="icons.svg#zoom-in"/></svg>';
+  button.prepend(marker, label);
+  button.onclick = () => {
+    if (button.getAttribute('aria-pressed') === 'true') return setZoom(1);
+    if (at !== undefined) seek(at);
+    const extent = Math.max(before.width, before.height, after.width, after.height);
+    setZoom(Math.max(1.1, 85 / extent), boxes);
+  };
+  $('notes').append(button);
+}
+
+// Use the longer clip as the playback clock. Hold the shorter one on its final frame.
+function showTime() {
+  const [clock, other] = videos;
+  const time = clock.currentTime;
+  $('seek').value = time;
+  $('time').textContent = `${time.toFixed(1)} / ${clock.duration.toFixed(1)} s`;
+  if (!clock.paused && Math.abs(other.currentTime - time) > .09 && time < other.duration) {
+    other.currentTime = time;
+  }
+}
+function seek(time) {
+  if (!videos.length) return;
+  for (const video of videos) video.currentTime = Math.min(time, video.duration);
+  if (!videos[0].paused && videos[1].paused && time < videos[1].duration) videos[1].play().catch(pause);
+  showTime();
+}
+export function pause() {
+  videos.forEach(video => video.pause());
+  $('play').querySelector('use').setAttribute('href', 'icons.svg#play');
+  $('play').setAttribute('aria-label', 'Play both videos');
+}
+$('seek').oninput = () => seek(Number($('seek').value));
+$('play').onclick = async () => {
+  if (!videos.length) return;
+  if (!videos[0].paused) return pause();
+  if (videos[0].ended) seek(0);
+  const active = videos;
+  $('play').querySelector('use').setAttribute('href', 'icons.svg#pause');
+  $('play').setAttribute('aria-label', 'Pause both videos');
+  try {
+    await Promise.all(videos.filter(v => !v.ended).map(v => v.play()));
+  } catch {
+    if (active === videos) pause();
+  }
+};
+
+const threshold = () => Math.min(88, pair.clientWidth * .16);
+
+// Past the threshold the click decides and motion takes the card. Otherwise it eases back.
+function release(x = 0) {
+  drag = null;
+  if (Math.abs(x) >= threshold()) $(x < 0 ? 'reject' : 'approve').click();
+  settle();
+}
+
+pair.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0 || $('approve').disabled) return;
+  pair.setPointerCapture(event.pointerId);
+  drag = {
+    id: event.pointerId, x: event.clientX, y: event.clientY,
+    view: event.target.closest('.viewport'),
+    origins: frames.map(frame => viewCenter(frame)),
+  };
+};
+pair.onpointermove = event => {
+  if (drag?.id !== event.pointerId) return;
+  const x = event.clientX - drag.x;
+  const y = event.clientY - drag.y;
+  if (zoom > 1) {
+    centers = frames.map((frame, i) => ({
+      x: drag.origins[i].x - x / frame.offsetWidth,
+      y: drag.origins[i].y - y / frame.offsetHeight,
+    }));
+    return layout();
+  }
+  track(Math.abs(x) > Math.abs(y) * 1.3 ? x : 0, threshold());
+};
+pair.onlostpointercapture = () => { if (drag) release(); };
+pair.onpointerup = event => {
+  if (drag?.id !== event.pointerId) return;
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  const tap = drag.view && Math.hypot(dx, dy) < 7;
+  if (tap && lastTap && event.timeStamp - lastTap.timeStamp < 320 &&
+      Math.hypot(event.clientX - lastTap.clientX, event.clientY - lastTap.clientY) < 22) {
+    zoomAt(drag.view, event, zoom === 1 ? 2.5 : 1);
+    lastTap = null;
+  } else lastTap = tap ? event : null;
+  release(zoom === 1 && Math.abs(dx) > Math.abs(dy) * 1.3 ? dx : 0);
+};
+
+// Treat the inertial tail of a two-finger scroll as part of the same swipe.
+let wheelX = 0;
+let wheelEnd;
+pair.addEventListener('wheel', event => {
+  if (drag) return;
+  const view = event.target.closest('.viewport');
+  if (view && Math.abs(event.deltaY) > Math.abs(event.deltaX) * 1.3) {
+    if ($('approve').disabled || (zoom === 1 && event.deltaY > 0 && !event.ctrlKey)) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view.clientHeight : 1;
+    const delta = event.deltaY * unit * (event.ctrlKey ? .01 : .003);
+    zoomAt(view, event, zoom * Math.exp(-delta));
+    return;
+  }
+  if (zoom > 1 || event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY) * 1.3) return;
+  event.preventDefault();
+  clearTimeout(wheelEnd);
+  wheelEnd = setTimeout(() => {
+    if (wheelX) release();
+    wheelX = 0;
+  }, 180);
+  if (wheelX === null || $('approve').disabled) return;
+  wheelX -= event.deltaX;
+  track(wheelX, threshold());
+  if (Math.abs(wheelX) >= threshold()) {
+    release(wheelX);
+    wheelX = null;
+  }
+}, { passive: false });
+
+export function compare(item, loaded, fail) {
+  drag = null;
+  lastTap = null;
+  pause();
+  videos = [];
+  $('player').hidden = true;
+  $('notes').replaceChildren();
+  for (const frame of frames) {
+    const src = frame.firstElementChild?.src;
+    if (src?.startsWith('blob:')) URL.revokeObjectURL(src);
+    frame.replaceChildren();
+    frame.classList.remove('ready');
+  }
+  if (!item) return;
+  const video = /\.(webm|mp4)$/.test(item.before);
+  const captures = frames.map((frame, i) => {
+    const side = i ? 'after' : 'before';
+    const media = document.createElement(video ? 'video' : 'img');
+    media.muted = true;
+    media.playsInline = true;
+    media.alt = `${item.title} — ${side}`;
+    const caption = frame.closest('figure').querySelector('figcaption span');
+    caption.textContent = 'Loading…';
+    frame.append(media);
+    return new Promise((resolve, reject) => {
+      media.onerror = () => reject(new Error(`Cannot display the ${side} capture. Check the file format and codec.`));
+      media[video ? 'onloadeddata' : 'onload'] = () => {
+        if (!media.isConnected) return;
+        const w = media.naturalWidth || media.videoWidth;
+        const h = media.naturalHeight || media.videoHeight;
+        caption.textContent = `${w} × ${h}`;
+        resolve({ media, ratio: w / h });
+      };
+      api.attach(media, item[side]).catch(reject);
+    });
+  });
+  item.highlights.forEach(annotate);
+  drawMarks(item.marks ?? []);
+  setZoom(1);
+  Promise.all(captures).then(results => {
+    if (!results[0].media.isConnected) return;
+    pair.style.setProperty('--ratio', Math.min(...results.map(r => r.ratio)));
+    if (video) {
+      videos = results.map(r => r.media).sort((a, b) => b.duration - a.duration);
+      const clock = videos[0];
+      $('seek').max = clock.duration;
+      clock.ontimeupdate = () => { if (clock.isConnected) showTime(); };
+      clock.onended = () => { if (clock.isConnected) pause(); };
+      $('player').hidden = false;
+      seek(item.highlights[0].at ?? 0);
+    }
+    layout();
+    // Reveal both sides together so the comparison never shows half a pair.
+    for (const frame of frames) frame.classList.add('ready');
+    loaded();
+  }).catch(fail);
+}

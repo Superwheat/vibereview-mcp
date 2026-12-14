@@ -1,0 +1,80 @@
+import { randomUUID } from 'node:crypto';
+import { open as openFile, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { getUiCapability, registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
+import { z } from 'zod';
+import { readDecisions, sentDecisions } from './schema.js';
+
+const resourceUri = 'ui://vibereview/review.html';
+
+// Keep video transfers below typical message size limits. The client requests
+// chunks only for the pair currently on screen.
+async function mediaChunk(store, reviewId, { name, offset }) {
+  if (!store.hasMedia(reviewId, name)) throw new Error('Unknown capture.');
+  const file = await openFile(join(store.media, name), 'r');
+  try {
+    const bytes = Buffer.alloc(384 * 1024);
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, offset);
+    return { data: bytes.toString('base64', 0, bytesRead), done: bytesRead < bytes.length };
+  } finally {
+    await file.close();
+  }
+}
+
+export function registerViewer(server, store, preview, createDemo) {
+  const sessions = new Map();
+  registerAppResource(server, 'VibeReview', resourceUri, {}, async () => ({
+    contents: [{
+      uri: resourceUri, mimeType: RESOURCE_MIME_TYPE,
+      text: await readFile(new URL('../dist/review.html', import.meta.url), 'utf8'),
+    }],
+  }));
+
+  // Only hosts that negotiate MCP Apps need the private UI operations.
+  server.server.oninitialized = () => {
+    const ui = getUiCapability(server.server.getClientCapabilities());
+    const embedded = ui?.mimeTypes?.includes(RESOURCE_MIME_TYPE);
+    registerAppTool(server, 'show_review', {
+      description: 'Show the interactive review inline in this chat. Then call get_results with waitSeconds=45. The embedded app can notify this chat on completion. Only if a target is returned, use the built-in preview and keep waiting with get_results. Never open an external browser.',
+      inputSchema: { reviewId: z.union([z.uuid(), z.literal('demo')]).describe('Saved review ID, or "demo" to try a sample review.') },
+      _meta: { ui: { resourceUri } },
+    }, async ({ reviewId }) => {
+      if (reviewId === 'demo') reviewId = (await createDemo()).reviewId;
+      const data = embedded ? { ...store.summary(reviewId), display: 'embedded' } : await preview(reviewId);
+      const result = { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
+      if (embedded) {
+        const session = randomUUID();
+        sessions.set(session, reviewId);
+        result._meta = { session };
+      }
+      return result;
+    });
+
+    if (!embedded) return;
+    function appTool(name, title, readOnlyHint, input, handler) {
+      registerAppTool(server, name, {
+        description: title,
+        annotations: { title, readOnlyHint, destructiveHint: false, openWorldHint: false },
+        _meta: { ui: { resourceUri, visibility: ['app'] } },
+        inputSchema: { session: z.uuid(), ...input },
+      }, async ({ session, ...args }) => {
+        const reviewId = sessions.get(session);
+        if (!reviewId) throw new Error('Reopen this review to reconnect.');
+        const value = await handler(reviewId, args);
+        return { content: [], structuredContent: { value: value ?? null } };
+      });
+    }
+
+    // Hosts can allow browsing without prompting on every capture or refresh.
+    appTool('review_ui', 'Read review and captures', true, {
+      request: z.union([
+        z.object({ revision: z.int().nonnegative() }),
+        z.object({ name: z.string().min(1), offset: z.int().nonnegative() }),
+      ]),
+    }, (id, { request }) => request.name
+      ? mediaChunk(store, id, request)
+      : store.review(id, request.revision));
+    appTool('save_decisions', 'Save review decisions', false, sentDecisions,
+      (id, input) => store.decideBatch(id, readDecisions(input, store.review(id, -1).changes.map(change => change.id))));
+  };
+}

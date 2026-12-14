@@ -1,0 +1,49 @@
+{
+  "title": "Skybound UI refresh",
+  "changes": [
+    {
+      "id": "vitals",
+      "title": "Health and stamina bars",
+      "before": "sky-0.jpg",
+      "after": "sky-1.jpg",
+      "highlights": [{
+        "label": "Heart and lightning icons replace the HP and SP labels on rounded bars.",
+        "before": { "x": 2.3, "y": 3.5, "width": 26.2, "height": 15 },
+        "after": { "x": 2, "y": 3, "width": 29.5, "height": 17 }
+      }]
+    },
+    {
+      "id": "currency",
+      "title": "Currency counters",
+      "before": "sky-1.jpg",
+      "after": "sky-2.jpg",
+      "highlights": [{
+        "label": "Coins and gems now have larger icons and individual add buttons.",
+        "before": { "x": 76, "y": 3.5, "width": 22, "height": 10.5 },
+        "after": { "x": 69, "y": 3, "width": 29, "height": 12 }
+      }]
+    },
+    {
+      "id": "shortcuts",
+      "title": "Quick access toolbar",
+      "before": "sky-2.jpg",
+      "after": "sky-3.jpg",
+      "highlights": [{
+        "label": "Larger buttons and color-coded icons separate the five shortcuts.",
+        "before": { "x": 36, "y": 85, "width": 28, "height": 13 },
+        "after": { "x": 32.5, "y": 83, "width": 35, "height": 15.5 }
+      }]
+    },
+    {
+      "id": "quest",
+      "title": "Quest completion animation",
+      "before": "quest-before.webm",
+      "after": "quest-after.webm",
+      "highlights": [{
+        "label": "The reward banner bounces into view and the star pulses.",
+        "at": 0.7,
+        "before": { "x": 36, "y": 21, "width": 28, "height": 17 }
+      }]
+    }
+  ]
+}

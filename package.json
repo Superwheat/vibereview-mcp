@@ -1,0 +1,58 @@
+{
+  "name": "vibereview-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that shows an agent's visual changes as swipeable before/after cards, with highlights, synchronized video and marked-up feedback.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "mcp-apps",
+    "code-review",
+    "visual-review",
+    "screenshots",
+    "claude",
+    "codex",
+    "t3code"
+  ],
+  "license": "MIT",
+  "author": "Superwheat",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Superwheat/vibereview-mcp.git"
+  },
+  "homepage": "https://github.com/Superwheat/vibereview-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/Superwheat/vibereview-mcp/issues"
+  },
+  "type": "module",
+  "bin": {
+    "vibereview-mcp": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "web",
+    "dist",
+    "demo",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "demo": "node src/index.js --demo",
+    "prepare": "node scripts/build.js",
+    "test": "node scripts/build.js && node --test",
+    "prepublishOnly": "npm test"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

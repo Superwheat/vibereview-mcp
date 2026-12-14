@@ -1,0 +1,337 @@
+@font-face {
+  font-family: Geist;
+  src: url(geist.woff2) format("woff2");
+  font-display: swap;
+}
+/* Swipe progress toward a verdict, 0 to 1. Registered so it can animate. */
+@property --p { syntax: '<number>'; inherits: true; initial-value: 0 }
+:root {
+  color-scheme: dark;
+  --base: #101014;
+  --panel: #19191f;
+  --control: #202027;
+  --line: #33333e;
+  --ink: #f4f4f7;
+  --secondary: #d0cfd9;
+  --muted: #a4a4b2;
+  --accent: #b7a1ff;
+  --tint: #2c2445;
+  --green: #48e1ae;
+  --red: #ff607e;
+  --mark: #ffde4b;
+  --shadow: 0 2px 6px #0002;
+  font: 14px/1.45 Geist, system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--base);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, p, figure, dl, dd { margin: 0 }
+body { min-height: 100dvh; display: flex; flex-direction: column; overflow-x: hidden }
+button, input, textarea { font: inherit; color: inherit; border: 1px solid var(--line); background: var(--control); border-radius: 9px }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex-shrink: 0;
+  padding: 0 13px; height: 36px; box-shadow: var(--shadow);
+  font-weight: 530; cursor: pointer; transition: background .15s, border-color .15s, transform .15s;
+}
+button:hover:enabled { background: #2c2c37; border-color: #484856 }
+button:active:enabled { transform: scale(.97) }
+button:disabled { opacity: .43; cursor: default }
+:focus-visible { outline: 3px solid #977bff; outline-offset: 3px }
+button.primary { background: var(--accent); color: var(--base); border-color: transparent }
+button.primary:hover:enabled { background: #c7b5ff }
+button.icon { width: 36px; padding: 0 }
+button.plain { box-shadow: none; border-color: transparent; background: none; color: var(--muted) }
+svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; flex-shrink: 0 }
+header, .brand, .progress, .toolbar, .sequence, .tools, .zoom, figcaption, .actions, #player, .dialog-head, .form-actions, #filters {
+  display: flex; align-items: center;
+}
+header { height: 72px; background: #141418; padding: 0 3.2vw; gap: 16px; border-bottom: 1px solid #282830 }
+.brand { gap: 9px; font-size: 19px; font-weight: 730; letter-spacing: -.8px }
+.slash { color: #565663; font-size: 21px; font-weight: 300 }
+#project { color: var(--secondary); font-weight: 510; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.progress { gap: 12px; margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums }
+progress { appearance: none; width: clamp(70px, 9vw, 150px); height: 6px; border: 0; border-radius: 8px; overflow: hidden; background: var(--line) }
+progress::-webkit-progress-bar { background: var(--line) }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 8px; transition: width .45s cubic-bezier(.2,.8,.2,1) }
+progress::-moz-progress-bar { background: var(--accent) }
+#shortcuts svg { width: 21px; height: 21px }
+#error { padding: 12px 20px; text-align: center; background: #301b26; color: var(--red) }
+main { flex: 1; display: flex; flex-direction: column; justify-content: center; width: min(91%, 1600px); margin: auto; padding: 24px 0 32px }
+#workspace { flex: 1; display: flex; flex-direction: column }
+#loading { text-align: center }
+.toolbar { align-items: flex-end; justify-content: space-between; gap: 18px; margin: auto 0 22px }
+.sequence { gap: 10px; font-size: 13px; color: var(--muted); font-weight: 520; font-variant-numeric: tabular-nums }
+.sequence button { width: 25px; height: 25px; border-radius: 7px }
+.sequence svg { width: 15px; height: 15px }
+h1 { margin-top: 10px; font-weight: 650; letter-spacing: -.04em; font-size: clamp(25px, 2.2vw, 36px); line-height: 1.18; overflow-wrap: anywhere }
+.tools { gap: 10px; color: var(--secondary); font-size: 13px }
+.tools button[aria-pressed=true], #filters [aria-pressed=true] { color: var(--accent); background: var(--tint); border-color: #504072 }
+.zoom { background: var(--control); border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow) }
+.zoom button { border: 0; box-shadow: none; height: 34px; width: 32px }
+#scale { width: 52px; padding: 0; font-variant-numeric: tabular-nums }
+.zoom svg { width: 16px }
+
+/* The inner frame always matches the rendered media, including when letterboxed. */
+.pair { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; user-select: none; touch-action: pan-y pinch-zoom; cursor: grab; transform-origin: 50% 85% }
+[data-phase] #pair { will-change: transform }
+/* A decided card leaves as a copy while #pair already shows the next change. */
+.pair.ghost { position: fixed; z-index: 3; margin: 0; pointer-events: none; will-change: transform, opacity }
+figure { position: relative; border-radius: 15px; border: 1px solid var(--line); overflow: hidden; background: var(--panel); box-shadow: 0 4px 16px #0003 }
+
+/* As a card travels toward a verdict, all of it lights up in that verdict's color. */
+[data-lean=approved] { --tone: var(--green) }
+[data-lean=rejected] { --tone: var(--red) }
+.pair::before {
+  content: ''; position: absolute; inset: 0; border-radius: 15px; pointer-events: none;
+  box-shadow: 0 0 60px 6px var(--tone, #0000); opacity: calc(var(--p) * .45);
+}
+figure::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: color-mix(in srgb, var(--tone, #0000) 16%, #0000);
+  box-shadow: inset 0 0 0 2px var(--tone, #0000), inset 0 0 90px -20px var(--tone, #0000);
+  opacity: var(--p);
+}
+/* While feedback is written the verdict shows as a border, so captures stay clear to mark. */
+[data-soft] .pair::before { opacity: calc(var(--p) * .2) }
+[data-soft] figure::after { background: none; box-shadow: inset 0 0 0 2px var(--tone, #0000) }
+figcaption { gap: 9px; padding: 0 17px; height: 44px; font-weight: 600 }
+figcaption::before { content: ''; width: 8px; height: 8px; background: #9898ab; border-radius: 50% }
+figure + figure figcaption::before { background: var(--accent) }
+figcaption span { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 440 }
+.viewport { position: relative; overflow: hidden; background: #09090c; width: 100%; aspect-ratio: var(--ratio, 16/9); max-height: 54dvh }
+.viewport:active { cursor: grabbing }
+.frame { position: absolute; pointer-events: none; opacity: 0 }
+.frame.ready { opacity: 1; transition: opacity .2s }
+.frame img, .frame video, .frame canvas { width: 100%; height: 100%; display: block }
+.mark {
+  position: absolute; border: 3px solid var(--mark); border-radius: 9px;
+  box-shadow: 0 0 0 1px #291b1266, 0 2px 6px #19182873, inset 0 0 0 1px #291b1255;
+}
+.marker {
+  display: grid; place-items: center; flex-shrink: 0; width: 22px; height: 22px;
+  background: var(--mark); border-radius: 50%; color: #211d0d; font-size: 12px; font-weight: 720;
+}
+.frame .marker { position: absolute; transform: translate(-50%, -50%); box-shadow: 0 1px 4px #251d1378 }
+.unmarked .mark, .unmarked .marker { display: none }
+/* The user's own marks: a numbered circle at a spot, and the outline they drew. */
+.note.pin {
+  position: absolute; display: grid; place-items: center; width: 22px; height: 22px; translate: -50% -50%;
+  border-radius: 50%; background: var(--red); color: #2b0710; font-size: 12px; font-weight: 750;
+  box-shadow: 0 0 0 2px #fff, 0 2px 6px #000a;
+}
+.note.ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
+.note.ink path { fill: none; stroke: var(--red); stroke-width: 3; vector-effect: non-scaling-stroke; filter: drop-shadow(0 1px 2px #000b) }
+#workspace:has(#feedback:not([hidden])) #pair { cursor: crosshair; touch-action: none }
+#workspace:has(#feedback:not([hidden])) .viewport:active { cursor: crosshair }
+#workspace:has(#feedback:not([hidden])) :is(.actions, .hint) { display: none }
+#pair.panning { touch-action: none }
+#player { gap: 14px; width: min(100%, 695px); margin: 16px auto 0 }
+#seek { flex: 1; min-width: 0; cursor: pointer; accent-color: var(--accent) }
+#time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px }
+#notes { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; margin: 16px 0 0 }
+#notes button { height: auto; padding: 7px 10px; color: var(--secondary); font-weight: 450; text-align: left; gap: 10px; max-width: 100%; overflow-wrap: anywhere }
+#notes button:hover, #notes button[aria-pressed=true] { background: var(--control); color: var(--ink) }
+#notes svg { color: var(--muted); width: 16px }
+#comment { max-width: 650px; max-height: 8em; overflow-y: auto; margin: 14px auto; padding: 14px; background: #301b26; color: #ffabc0; overflow-wrap: anywhere; white-space: pre-wrap; border-radius: 8px }
+
+.actions { gap: 14px; justify-content: center; margin-top: auto; padding-top: 24px }
+/* Saves and loads disable the buttons briefly. Dim them only if that lasts. */
+.actions button { width: 44px; height: 44px; border-radius: 50%; padding: 0; color: var(--secondary); transition: opacity .2s, scale .2s, background .15s, border-color .15s, transform .15s }
+.actions button:disabled { transition-delay: .45s, 0s }
+.actions button:hover:enabled { transform: scale(1.07) }
+.actions button:active:enabled { transform: scale(.95) }
+#reject, #approve { width: 68px; height: 68px }
+#reject { color: var(--red); background: #351c28; border-color: #723043 }
+#reject svg { width: 34px; height: 34px; stroke-width: 3 }
+#reject:hover:enabled { background: #572436 }
+#approve { color: #092c23; background: var(--green); border-color: var(--green); box-shadow: 0 4px 16px #1debaa18 }
+#approve svg { width: 30px; height: 30px; fill: currentColor }
+#approve:hover:enabled { background: #78f3c8 }
+/* During a swipe the button it leads to grows slightly and the other one recedes. */
+[data-lean=approved] #approve, [data-lean=rejected] #reject { scale: calc(1 + var(--p) * .1) }
+[data-lean=approved] #reject, [data-lean=rejected] #approve { opacity: calc(1 - var(--p) * .5) }
+/* Rejection feedback docks under the card instead of covering it. */
+#feedback {
+  width: min(100%, 720px); margin: 18px auto 0; padding: 14px 16px 16px;
+  border: 1px solid #723043; border-radius: 14px; background: var(--panel); box-shadow: 0 8px 30px #0005;
+  animation: rise .24s cubic-bezier(.2,.8,.2,1);
+}
+.feedback-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 10px }
+#feedback h2 { font-size: 16px; letter-spacing: -.3px }
+#markHint { flex: 1; color: var(--muted); font-size: 13px }
+#unmark { height: 30px; padding: 0 8px; font-size: 13px; gap: 6px }
+#unmark svg { width: 15px; height: 15px }
+#feedback .form-actions { margin-top: 12px }
+/* The note is plain text with mark chips inline. */
+#reason {
+  min-height: 5.6em; max-height: 14em; overflow-y: auto; padding: 11px 12px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--base);
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; outline: none; cursor: text;
+}
+#reason:focus { border-color: #977bff; box-shadow: 0 0 0 3px #977bff55 }
+#reason.blank::before { content: attr(data-placeholder); color: #9797a5; pointer-events: none }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; vertical-align: 1px; margin: 0 1px;
+  padding: 0 8px 0 2px; height: 22px; border-radius: 11px; line-height: 1;
+  background: #ff607e24; color: #ffb3c2; font-size: 12.5px; font-weight: 600; user-select: all; cursor: default;
+}
+.chip b {
+  display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--red); color: #2b0710; font-size: 11px; font-weight: 750;
+}
+.note.lit { filter: drop-shadow(0 0 6px #fff) }
+.note.pin.lit { scale: 1.25 }
+.actions { animation: fade .2s ease-out }
+@keyframes rise { from { opacity: 0; translate: 0 8px } }
+@keyframes fade { from { opacity: 0 } }
+.hint { margin-top: 14px; color: var(--muted); font-size: 13px; text-align: center }
+.expanded header, .expanded .heading, .expanded .hint { display: none }
+.expanded main { width: 98%; padding: 12px 0 }
+.expanded .toolbar { justify-content: center; margin-bottom: 10px }
+.expanded .viewport { max-height: 68dvh }
+.expanded .actions { padding-top: 10px }
+.expanded #notes { margin-top: 10px }
+
+/* Decisions, feedback and navigation */
+dialog {
+  padding: 26px; border: 1px solid var(--line); border-radius: 18px; color: var(--ink); background: var(--panel); width: min(450px, 94vw); box-shadow: 0 16px 60px #0006;
+  transition: opacity .2s, scale .2s, translate .2s, display .2s allow-discrete, overlay .2s allow-discrete;
+  transition-timing-function: cubic-bezier(.2,.8,.2,1);
+}
+dialog::backdrop { background: #05050a99; backdrop-filter: blur(3px); transition: opacity .2s, display .2s allow-discrete, overlay .2s allow-discrete }
+/* Dialogs ease in and out instead of appearing and vanishing. */
+dialog:not([open]), dialog:not([open])::backdrop { opacity: 0 }
+dialog:not([open]) { scale: .97; translate: 0 6px }
+@starting-style {
+  dialog[open], dialog[open]::backdrop { opacity: 0 }
+  dialog[open] { scale: .97; translate: 0 6px }
+}
+h2 { font-size: 21px; font-weight: 640; letter-spacing: -.6px }
+label { display: block; color: var(--muted); margin: 6px 0 18px; overflow-wrap: anywhere }
+input[type=search], textarea { width: 100%; padding: 11px 12px; resize: vertical; background: var(--base) }
+::placeholder { color: #9797a5 }
+.dialog-head { justify-content: space-between; margin-bottom: 18px }
+.form-actions { margin-top: 16px; justify-content: flex-end; gap: 9px }
+#queue { width: min(100%, 920px); margin: 0 auto }
+.queue-heading, .list-tools, #delivery, .decision { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+.queue-heading, .list-tools { justify-content: space-between }
+#summary { outline: none }
+#delivery { color: var(--muted); font-size: 13px; margin-top: 2px }
+#notify { height: 28px; padding: 0 10px; color: var(--accent) }
+.list-tools { margin: 14px 0 10px }
+#search { flex: 1 1 200px; max-width: 275px; padding: 8px 11px; font-size: 13px }
+#filters { gap: 3px; flex-wrap: wrap }
+#items button:where(:not(:hover)), #filters button:where(:not(:hover)) { background: transparent }
+#filters button { padding: 0 9px; height: 32px; font-size: 13px; box-shadow: none; border: 0; font-variant-numeric: tabular-nums }
+#items { max-height: 520px; overflow-y: auto; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+#items button {
+  display: grid; grid-template-columns: 2.2em minmax(0, 1fr) auto 16px; gap: 10px;
+  width: 100%; height: auto; padding: 12px 8px; text-align: left;
+  box-shadow: none; border: 0; border-top: 1px solid var(--line); border-radius: 0;
+}
+#items button:focus-visible { outline-offset: -3px }
+#items button[aria-current=true] { background: var(--tint) }
+#items .index, #items button > svg { text-align: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
+#items small { display: block; font-size: 13px; color: var(--secondary); font-weight: 400; margin-top: 3px; white-space: pre-wrap }
+.decision { gap: 6px; font-size: 12px; flex-wrap: nowrap }
+.decision svg { width: 16px; height: 16px }
+.approved { color: var(--green) }
+.rejected { color: var(--red) }
+.pending { color: var(--muted) }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 14px }
+dd { color: var(--muted); text-align: right }
+
+@media (min-width: 701px) and (max-height: 820px) {
+  main { padding: 14px 0 }
+  header { height: 56px }
+  .toolbar { margin-bottom: 14px }
+  h1 { margin-top: 6px; font-size: 26px }
+  figcaption { height: 36px }
+  .viewport { max-height: max(180px, 100dvh - 360px) }
+  .actions { padding-top: 12px }
+  #reject, #approve { width: 58px; height: 58px }
+  #notes, #player, .hint { margin-top: 8px }
+}
+@media (max-width: 850px) {
+  header { gap: 10px; height: 60px }
+  progress, #shortcuts { display: none }
+  .brand { font-size: 16px; gap: 5px }
+  .brand img { width: 28px; height: 28px }
+  #project { font-size: 13px }
+  main { width: 95%; padding: 20px 0 }
+  .pair { gap: 10px }
+  .toolbar { margin-bottom: 14px }
+  .tools { gap: 6px }
+}
+@media (max-width: 700px) {
+  .slash, .brand { display: none }
+  #project { font-weight: 620 }
+  header { height: 54px }
+  #all { font-size: 12px; padding: 0 9px; gap: 5px; height: 32px }
+  #count { font-size: 12px }
+  main { padding: 14px 0 }
+  .toolbar { display: block; position: relative }
+  .tools { position: absolute; top: -3px; right: 0 }
+  #highlights { font-size: 0; gap: 0; width: 32px; padding: 0 }
+  .tools button { width: 30px; height: 30px }
+  .zoom button { width: 24px; height: 28px }
+  #scale { width: 38px; font-size: 11px }
+  .sequence { gap: 6px; font-size: 12px }
+  #verdict:not(:empty) { position: absolute; right: 0; top: 36px }
+  .heading:has(#verdict:not(:empty)) h1 { padding-right: 68px }
+  h1 { font-size: 22px; margin-top: 12px }
+  .pair { grid-template-columns: 1fr; gap: 9px }
+  figure { border-radius: 10px }
+  figcaption { height: 28px; font-size: 12px; padding: 0 12px; gap: 6px }
+  figcaption span { font-size: 11px }
+  .viewport { max-height: 30dvh }
+  .marker { width: 18px; height: 18px; font-size: 11px }
+  .mark { border-width: 2px; border-radius: 6px }
+  #notes { margin-top: 7px }
+  #notes button { font-size: 13px; padding: 5px 7px; gap: 8px }
+  .actions { padding: 8px 0 }
+  #reject, #approve { width: 58px; height: 58px }
+  .actions .undo, #skip { width: 40px; height: 40px }
+  .hint { margin-top: 2px; font-size: 12px }
+  .expanded .tools { position: static; justify-content: center }
+  .expanded .viewport { max-height: 37dvh }
+  input[type=search], textarea, #reason { font-size: 16px }
+  #search { max-width: none; font-size: 16px }
+}
+@media (max-width: 380px) {
+  #position span:first-child { display: none }
+  .sequence { gap: 4px }
+}
+@media (max-width: 700px) and (max-height: 740px) {
+  main { padding: 10px 0 }
+  .viewport { max-height: max(130px, 50dvh - 177px) }
+  .actions { padding: 4px 0 }
+}
+/* Chat frames size themselves to their content. Keep the comparison
+   independent of the frame height so the two never resize each other. */
+.inline body { min-height: 0 }
+.inline header { background: none; height: 48px; padding: 0; border: 0; gap: 8px }
+.inline .brand, .inline .slash { display: none }
+.inline main { width: 100%; padding: 10px 0 }
+.inline .viewport { max-height: 440px }
+.inline #save { font-size: 12px; height: 32px; padding: 0 9px }
+@media (min-width: 511px) {
+  .inline .pair { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@media (max-width: 510px) {
+  #filters button { font-size: 12px; padding: 0 6px }
+  #items button { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 11px 0; gap: 6px; font-size: 13px }
+  #items button > svg { display: none }
+  .queue-heading button { padding: 0 8px; font-size: 12px }
+  .inline #project { display: none }
+  .inline .progress { margin-left: 0; margin-right: auto }
+  .inline #all svg { display: none }
+}
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none }
+  .actions button { transition: opacity .15s }
+  [data-lean] #approve, [data-lean] #reject { scale: none }
+  dialog[open], dialog:not([open]) { scale: none; translate: none }
+  #feedback { animation-name: fade }
+}

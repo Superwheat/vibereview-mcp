@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#101014">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VibeReview</title>
+  <link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="review.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="logo.svg" alt="" width="34" height="34">VibeReview</div>
+    <span class="slash">/</span>
+    <span id="project"></span>
+    <div class="progress">
+      <progress id="progress" value="0" max="1"></progress>
+      <span id="count" aria-live="polite"></span>
+    </div>
+    <button class="plain icon" id="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><svg><use href="icons.svg#keyboard"/></svg></button>
+    <button id="save" class="primary" hidden></button>
+    <button id="all" disabled><svg><use href="icons.svg#list"/></svg>All changes</button>
+  </header>
+  <div id="error" role="alert" hidden></div>
+  <main>
+    <p id="loading">Loading review…</p>
+    <section id="workspace" hidden>
+      <div class="toolbar">
+        <div class="heading">
+          <div class="sequence">
+            <button id="previous" class="icon" title="Previous change (K)" aria-label="Previous change"><svg><use href="icons.svg#chevron-left"/></svg></button>
+            <span id="position"><span>Change </span><span id="number"></span></span>
+            <button id="next" class="icon" title="Next change (J)" aria-label="Next change"><svg><use href="icons.svg#chevron-right"/></svg></button>
+            <span id="verdict"></span>
+          </div>
+          <h1 id="title" aria-live="polite"></h1>
+        </div>
+        <div class="tools">
+          <button id="highlights" aria-pressed="true" title="Toggle highlights (H)"><svg><use href="icons.svg#scan"/></svg>Highlights</button>
+          <div class="zoom">
+            <button class="icon" id="minus" aria-label="Zoom out" title="Zoom out"><svg><use href="icons.svg#minus"/></svg></button>
+            <button id="scale" title="Reset zoom (Esc)">100%</button>
+            <button class="icon" id="plus" aria-label="Zoom in" title="Zoom in"><svg><use href="icons.svg#plus"/></svg></button>
+          </div>
+          <button id="expand" class="icon" aria-label="Expand comparison" title="Expand comparison (F)" aria-pressed="false"><svg><use href="icons.svg#maximize"/></svg></button>
+        </div>
+      </div>
+      <div id="pair" class="pair">
+        <figure>
+          <figcaption>Before<span></span></figcaption>
+          <div class="viewport"><div class="frame"></div></div>
+        </figure>
+        <figure>
+          <figcaption>After<span></span></figcaption>
+          <div class="viewport"><div class="frame"></div></div>
+        </figure>
+      </div>
+      <div id="player" hidden>
+        <button id="play" class="icon" aria-label="Play both videos" title="Play or pause (Space)"><svg><use href="icons.svg#play"/></svg></button>
+        <input id="seek" type="range" min="0" max="1" value="0" step="0.01" aria-label="Seek both videos">
+        <span id="time"></span>
+      </div>
+      <div id="notes"></div>
+      <p id="comment" hidden></p>
+      <section id="feedback" aria-labelledby="question" hidden>
+        <div class="feedback-head">
+          <h2 id="question">What should change?</h2>
+          <span id="markHint"></span>
+          <button type="button" id="unmark" class="plain" hidden><svg><use href="icons.svg#undo-2"/></svg>Remove mark</button>
+        </div>
+        <div id="reason" class="blank" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-labelledby="question" data-placeholder="Optional note for your agent. Marks you place appear here as chips."></div>
+        <div class="form-actions">
+          <button type="button" id="cancelFeedback">Cancel</button>
+          <button type="button" class="primary" id="sendFeedback">Reject change</button>
+        </div>
+      </section>
+      <div class="actions">
+        <button class="undo icon" aria-label="Undo last decision" title="Undo last decision (Z)" disabled><svg><use href="icons.svg#undo-2"/></svg></button>
+        <button id="reject" aria-label="Reject" title="Reject (←)"><svg><use href="icons.svg#x"/></svg></button>
+        <button id="approve" aria-label="Approve" title="Approve (→)"><svg><use href="icons.svg#heart"/></svg></button>
+        <button id="skip" aria-label="Skip" title="Leave pending and move on (S)"><svg><use href="icons.svg#skip-forward"/></svg></button>
+      </div>
+      <p class="hint" id="hint"></p>
+    </section>
+    <section id="queue" aria-labelledby="summary" hidden>
+      <div class="queue-heading">
+        <h2 id="summary" tabindex="-1">All changes</h2>
+        <button id="back"><svg><use href="icons.svg#chevron-left"/></svg>Back to review</button>
+        <button class="undo"><svg><use href="icons.svg#undo-2"/></svg>Undo last</button>
+      </div>
+      <div id="delivery">
+        <span id="receipt" role="status">Decisions saved.</span>
+        <button id="notify" hidden>Notify agent</button>
+      </div>
+      <div class="list-tools">
+        <div id="filters"></div>
+        <input id="search" type="search" placeholder="Search changes or feedback" aria-label="Search changes or feedback">
+      </div>
+      <div id="items"></div>
+    </section>
+  </main>
+  <dialog id="help">
+    <div class="dialog-head">
+      <h2>Keyboard shortcuts</h2>
+      <button class="cancel icon plain" aria-label="Close shortcuts"><svg><use href="icons.svg#x"/></svg></button>
+    </div>
+    <dl>
+      <dt>Approve</dt><dd>→</dd>
+      <dt>Reject and add feedback</dt><dd>←</dd>
+      <dt>Reject with a pin / an outline</dt><dd>Tap / hold and draw</dd>
+      <dt>Submit feedback</dt><dd>Enter</dd>
+      <dt>New line in feedback</dt><dd>Shift + Enter</dd>
+      <dt>Skip for now</dt><dd>S</dd>
+      <dt>Undo last decision</dt><dd>Z</dd>
+      <dt>Previous / next change</dt><dd>K / J</dd>
+      <dt>Show or hide highlights</dt><dd>H</dd>
+      <dt>Zoom in / out</dt><dd>+ / −</dd>
+      <dt>Expand comparison</dt><dd>F</dd>
+      <dt>Play or pause video</dt><dd>Space</dd>
+      <dt>Reset view / close</dt><dd>Esc</dd>
+    </dl>
+  </dialog>
+</body>
+</html>
