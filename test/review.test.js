@@ -15,11 +15,11 @@ const examples = sample.changes.map(c => ({ ...c, before: local('demo/' + c.befo
 const root = mkdtempSync(join(tmpdir(), 'vibereview-'));
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
 
-async function connect(t, home, capabilities = {}) {
+async function connect(t, home, capabilities = {}, env = {}) {
   const client = new Client({ name: 'review-test', version: '1' }, { capabilities });
   await client.connect(new StdioClientTransport({
     command: process.execPath, args: [local('src/index.js')],
-    env: { VIBEREVIEW_HOME: home },
+    env: { VIBEREVIEW_HOME: home, ...env },
   }));
   t.after(() => client.close());
   const call = async (name, args = {}) => {
@@ -63,6 +63,8 @@ test('captures survive source deletion and decisions round-trip through the view
   const clip = await fetch(url + 'media/' + video.after, { headers: { Range: 'bytes=2-10' } });
   assert.equal(clip.status, 206);
   assert.equal((await clip.arrayBuffer()).byteLength, 9);
+  // A wait that times out reports progress only, to keep polling cheap.
+  assert.deepEqual(await call('get_results', { reviewId, waitSeconds: 1 }), { complete: false, pending: 2, approved: 0, rejected: 0 });
 
   const vote = (id, status, feedback) => fetch(url + 'decision', {
     method: 'POST', headers: { Origin: new URL(url).origin, 'Content-Type': 'application/json' },
@@ -80,7 +82,7 @@ test('captures survive source deletion and decisions round-trip through the view
   const { call: resume } = await connect(t, home);
   assert.equal((await resume('list_reviews')).reviews[0].reviewId, reviewId);
   const page = await resume('get_results', { reviewId, offset: result.nextOffset });
-  assert.deepEqual(page.changes, [{ id: video.id, title: video.title, status: 'rejected', feedback: 'Slow it down' }]);
+  assert.deepEqual(page.changes, [{ id: video.id, status: 'rejected', feedback: 'Slow it down' }]);
   assert.equal(page.nextOffset, null);
 });
 
@@ -139,7 +141,7 @@ test('MCP Apps present a self-contained review and return feedback without a pre
   assert.deepEqual((await ui({ revision: 0 })).changes[0].marks, marks);
   assert.deepEqual((await call('get_results', { reviewId })).changes[0].marks, [
     { number: 1, side: 'after', pin: { x: 12.5, y: 40 } },
-    { number: 2, side: 'before', outline: { x: 10, y: 10, width: 20, height: 15 }, path: marks[1].points, at: 1.5 },
+    { number: 2, side: 'before', outline: { x: 10, y: 10, width: 20, height: 15 }, at: 1.5 },
   ]);
   const raw = (lines, data) => call('save_decisions', { session, decisions: lines, data });
   const line = `✗ ${item.id}: x`;
@@ -154,4 +156,14 @@ test('MCP Apps present a self-contained review and return feedback without a pre
   const last = await save({ ...decisions[1], id: examples[2].id });
   assert.equal(last.completion.waiting, true);
   assert.equal((await waiting).complete, true);
+});
+
+test('T3 Code shows the review in chat even when its agent does not advertise MCP Apps', async t => {
+  const { client, call } = await connect(t, join(root, 't3'), {}, { T3CODE_THREAD_ID: 'thread' });
+  const { reviewId } = await call('create_review', { title: 'UI', changes: examples.slice(0, 1) });
+  const shown = await client.callTool({ name: 'show_review', arguments: { reviewId } });
+  assert.equal(shown.structuredContent.display, 'embedded');
+  assert.equal(shown.structuredContent.target, undefined);
+  const { changes } = (await call('review_ui', { session: shown._meta.session, request: { revision: 0 } })).value;
+  assert.equal(changes.length, 1);
 });

@@ -5,8 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stageMedia } from './media.js';
 
-// The agent reads a pin as a point and a drawn outline as its bounding box,
-// with the path for shape. Numbers match the circles the user saw.
+// The agent reads a pin as a point and a drawn outline as its bounding box.
+// Numbers match the circles the user saw.
 function describe({ side, points, at }, index) {
   const xs = points.map(point => point[0]);
   const ys = points.map(point => point[1]);
@@ -15,7 +15,7 @@ function describe({ side, points, at }, index) {
   const y = Math.min(...ys);
   const shape = points.length === 1
     ? { pin: { x: xs[0], y: ys[0] } }
-    : { outline: { x, y, width: round(Math.max(...xs) - x), height: round(Math.max(...ys) - y) }, path: points };
+    : { outline: { x, y, width: round(Math.max(...xs) - x), height: round(Math.max(...ys) - y) } };
   return { number: index + 1, side, ...shape, ...(at === undefined ? {} : { at }) };
 }
 
@@ -144,18 +144,19 @@ export class Store {
     } finally {
       this.waiting.delete(input);
     }
-    const summary = this.summary(reviewId);
-    const rows = this.db.prepare(`SELECT id,title,status,feedback,marks FROM changes
+    const { total, pending, approved, rejected } = this.summary(reviewId);
+    const complete = pending === 0;
+    // Waiting costs the agent tokens on every call: report progress only.
+    if (waitSeconds && !complete) return { complete, pending, approved, rejected };
+    const rows = this.db.prepare(`SELECT id,status,feedback,marks FROM changes
       WHERE reviewId=? AND (? IS NULL OR status=?) ORDER BY seq LIMIT ? OFFSET ?`)
       .all(reviewId, status ?? null, status ?? null, limit, offset);
-    const changes = rows.map(({ marks, ...row }) => {
+    const changes = rows.map(({ id, status, feedback, marks }) => {
       const pointers = JSON.parse(marks).map(describe);
-      return pointers.length ? { ...row, marks: pointers } : row;
+      return { id, status, ...(feedback && { feedback }), ...(pointers.length && { marks: pointers }) };
     });
     const end = offset + changes.length;
-    return {
-      ...summary, complete: summary.pending === 0, changes,
-      nextOffset: end < (status ? summary[status] : summary.total) ? end : null,
-    };
+    const counts = { total, pending, approved, rejected };
+    return { complete, ...counts, changes, nextOffset: end < (status ? counts[status] : total) ? end : null };
   }
 }

@@ -15,8 +15,8 @@ const instructions = `Use VibeReview to show the user visual changes one by one.
 2. Cover every user-visible change. Give each independent decision its own ID and a short title. Reuse a pair for related details if useful.
 3. ALWAYS point out the exact change visually inside BOTH images or videos. Supply tight highlight boxes and describe the difference. The viewer numbers and draws them. A caption alone is insufficient. Use percentages of the uncropped frame, measured from the top left. For moved elements supply both boxes. Mark the corresponding empty area for additions or removals. For video set "at" to the key moment in seconds.
 4. Call create_review with the first batch, add_changes for further batches, then show_review once. Prefer the interactive MCP App inline in chat, including in T3 Code. For display "embedded", the live review is already in chat. Do not duplicate it in a preview or static HTML. Only if show_review returns a target, use the host's built-in preview. In T3 Code call preview_status then preview_open with that target, open=true and reuseExistingTab=false. Never launch an external browser or ask the user to open a link. Only the user makes decisions.
-5. After showing the review, call get_results with waitSeconds=45. If still pending, the embedded app can notify this chat when the user finishes. For preview or hosts without chat messages, keep waiting with get_results. Never treat a timeout as a decision or ask the user to type "done".
-6. On completion or a VibeReview notification, read all get_results pages for that reviewId. Preserve approvals and address rejected items individually within the user's request. A rejection may carry numbered marks the user placed on the before or after capture: a pin is the exact spot, an outline circles the area. They use the same percentages of the full frame, and the note may refer to them by number. Ask if a rejection is unclear. Re-present revisions with fresh evidence.`;
+5. After showing the review, call get_results once with waitSeconds=300 (the server shortens it for clients that need it). Until the user finishes it returns only counts. For display "embedded", if still pending, end your turn: the review posts a message in this chat when the user finishes. Only for a preview target, keep calling get_results with waitSeconds=300 until complete. Never treat a timeout as a decision or ask the user to type "done".
+6. On completion or a VibeReview notification, read get_results for that reviewId, following nextOffset until null. Preserve approvals and address rejected items individually within the user's request. A rejection may carry numbered marks the user placed on the before or after capture: a pin is the exact spot, an outline gives the box around the circled area. They use the same percentages of the full frame, and the note may refer to them by number. Ask if a rejection is unclear. Re-present revisions with fresh evidence.`;
 
 const home = process.env.VIBEREVIEW_HOME || resolve(homedir(), '.vibereview');
 const demo = process.argv[2] === '--demo';
@@ -40,7 +40,7 @@ if (demo) {
   const { target } = await preview(review.reviewId);
   console.log(`T3 preview_open ${JSON.stringify({ target, open: true, reuseExistingTab: false })}\nPress Ctrl+C to stop.`);
 } else {
-  const server = new McpServer({ name: 'vibereview', version: '0.1.0' }, { instructions });
+  const server = new McpServer({ name: 'vibereview', version: '0.1.1' }, { instructions });
   const reviewId = z.uuid();
   const page = {
     offset: z.int().nonnegative().default(0),
@@ -66,10 +66,16 @@ if (demo) {
   tool('list_reviews',
     'Find saved reviews and decision counts, newest first. Use the reviewId to resume.',
     page, ({ limit, offset }) => ({ reviews: store.list(limit, offset) }), true);
+  // Claude Code waits for slow tools. Codex gives up after 60 seconds by default,
+  // and other clients may too.
+  const longestWait = () => server.server.getClientVersion()?.name === 'claude-code' ? 300 : 50;
   tool('get_results',
-    'Read decisions, written feedback and the numbered marks (pins and outlines, in percentages of the full before or after frame) the user placed on rejected changes. Optionally wait until the review is complete or the timeout expires. Follow nextOffset until null. Pending items have no decision.',
-    { reviewId, status: status.optional(), ...page, waitSeconds: z.int().min(0).max(45).default(0) },
-    (input, { signal }) => store.results(input, signal), true);
+    'Read decisions, feedback and numbered marks (pins and outline boxes, in percentages of the full before or after frame) for a review. With waitSeconds, wait for the user to finish; until then only counts are returned. Follow nextOffset until null.',
+    {
+      reviewId, status: status.optional(), ...page, limit: z.int().min(1).max(100).default(100),
+      waitSeconds: z.int().min(0).max(300).default(0),
+    },
+    (input, { signal }) => store.results({ ...input, waitSeconds: Math.min(input.waitSeconds, longestWait()) }, signal), true);
 
   process.stdin.once('end', async () => {
     await server.close();

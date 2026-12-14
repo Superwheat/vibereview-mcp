@@ -56,13 +56,13 @@ export async function startViewer(store) {
   return {
     http,
     show(reviewId) {
-      const summary = store.summary(reviewId);
+      const { pending } = store.summary(reviewId);
       const key = randomUUID();
       sessions.set(key, reviewId);
       return {
-        ...summary,
+        reviewId, pending,
         target: { kind: 'environment-port', port, path: `/${key}/` },
-        next: 'Show this review in the host app now. In T3 Code call preview_status, then preview_open with this target, open=true and reuseExistingTab=false. Leave the review visible for the user. Never launch an external browser or hand off a link.',
+        next: 'Show this review in the host app now. In T3 Code call preview_status, then preview_open with this target, open=true and reuseExistingTab=false. Leave the review visible for the user. Never launch an external browser or hand off a link. Then call get_results with waitSeconds=300 until complete.',
       };
     },
   };

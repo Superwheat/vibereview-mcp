@@ -30,17 +30,21 @@ export function registerViewer(server, store, preview, createDemo) {
     }],
   }));
 
-  // Only hosts that negotiate MCP Apps need the private UI operations.
+  // Only hosts that negotiate MCP Apps need the private UI operations. T3 Code
+  // renders the app for every agent, including clients that never advertise it.
   server.server.oninitialized = () => {
     const ui = getUiCapability(server.server.getClientCapabilities());
-    const embedded = ui?.mimeTypes?.includes(RESOURCE_MIME_TYPE);
+    const embedded = ui?.mimeTypes?.includes(RESOURCE_MIME_TYPE) || Boolean(process.env.T3CODE_THREAD_ID);
     registerAppTool(server, 'show_review', {
-      description: 'Show the interactive review inline in this chat. Then call get_results with waitSeconds=45. The embedded app can notify this chat on completion. Only if a target is returned, use the built-in preview and keep waiting with get_results. Never open an external browser.',
+      description: 'Show the interactive review inline in this chat, then call get_results once with waitSeconds=300. Only if a target is returned, open it in the built-in preview. Never open an external browser.',
       inputSchema: { reviewId: z.union([z.uuid(), z.literal('demo')]).describe('Saved review ID, or "demo" to try a sample review.') },
       _meta: { ui: { resourceUri } },
     }, async ({ reviewId }) => {
       if (reviewId === 'demo') reviewId = (await createDemo()).reviewId;
-      const data = embedded ? { ...store.summary(reviewId), display: 'embedded' } : await preview(reviewId);
+      const data = embedded ? {
+        reviewId, display: 'embedded', pending: store.summary(reviewId).pending,
+        next: 'The review is in this chat. Call get_results once with waitSeconds=300. If still pending, end your turn: the review posts a message here when the user finishes.',
+      } : await preview(reviewId);
       const result = { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
       if (embedded) {
         const session = randomUUID();
