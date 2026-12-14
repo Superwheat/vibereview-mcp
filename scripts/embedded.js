@@ -5,7 +5,7 @@
 import { App } from '@modelcontextprotocol/ext-apps/app-with-deps';
 
 /* global UI_HTML, UI_BUILD */
-const app = new App({ name: 'VibeReview', version: '0.1.4' }, { availableDisplayModes: ['inline', 'fullscreen'] });
+const app = new App({ name: 'VibeReview', version: '0.1.5' }, { availableDisplayModes: ['inline', 'fullscreen'] });
 const status = document.getElementById('status');
 const frames = new Set();
 let session;
@@ -48,8 +48,13 @@ function mount(html, resume) {
 }
 
 function fit() {
-  document.documentElement.classList.toggle('full', full());
+  const root = document.documentElement;
+  root.classList.toggle('full', full());
   if (frame && !full()) frame.style.height = (frame.contentHeight ?? 0) + 'px';
+  // The card scrolls only when the review cannot be made to fit the host's
+  // limit. A pixel of rounding never shows a scrollbar.
+  const limit = room();
+  root.classList.toggle('scroll', !full() && limit !== null && (frame?.contentHeight ?? 0) > limit + 4);
   watch();
 }
 

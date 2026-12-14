@@ -320,6 +320,8 @@ dd { color: var(--muted); text-align: right }
 }
 /* Chat frames size themselves to their content. Keep the comparison
    independent of the frame height so the two never resize each other. */
+/* The frame is as tall as the review, so the review itself never scrolls. */
+html.inline { overflow: hidden }
 .inline body { min-height: 0 }
 .inline header { background: none; height: 48px; padding: 0; border: 0; gap: 8px }
 .inline .brand, .inline .slash { display: none }
@@ -332,6 +334,7 @@ dd { color: var(--muted); text-align: right }
 /* A host that limits the card's height: see settle() in scripts/frame.js. */
 .inline.snug .pair { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 .inline.cramped .hint { display: none }
+.inline.cramped:has(#feedback:not([hidden])) #notes { display: none }
 @media (max-width: 510px) {
   #filters button { font-size: 12px; padding: 0 6px }
   #items button { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 11px 0; gap: 6px; font-size: 13px }

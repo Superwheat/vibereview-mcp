@@ -49,31 +49,46 @@ addEventListener('message', ({ source, data }) => {
 // too little, stacked captures go side by side, then the hint line goes.
 let room = boot.room ?? null;
 const least = 120;
-function settle(pass = 0) {
+// Heights are often fractions of a pixel, and a frame even a fraction too short
+// grows a scrollbar: measure exactly and round up.
+const height = () => Math.ceil(Math.max(document.body.scrollHeight, document.body.getBoundingClientRect().height));
+let gain = 0;         // What going without the hint and descriptions gave each capture.
+function settle() {
   const root = document.documentElement;
+  const has = name => root.classList.contains(name);
   const panes = [...document.querySelectorAll('#pair .viewport')];
-  const tall = panes[0]?.offsetHeight;
-  if (!room || !tall || !root.classList.contains('inline')) {
+  const measure = () => {
+    const tall = panes[0]?.offsetHeight;
+    if (!room || !tall || !has('inline')) return null;
+    // Side by side the two captures share a row; on a narrow card each has its own.
+    const rows = new Set(panes.map(pane => Math.round(pane.getBoundingClientRect().top))).size;
+    const rest = height() - rows * tall;
+    return { rows, rest, each: Math.floor((room - 1 - rest) / rows) };
+  };
+  let now = measure();
+  if (!now) {
     root.classList.remove('snug', 'cramped');
     return root.style.removeProperty('--fit');
   }
-  const rows = new Set(panes.map(pane => Math.round(pane.getBoundingClientRect().top))).size;
-  const rest = document.body.scrollHeight - rows * tall;
-  const each = Math.floor((room - rest) / rows);
   // Each step is undone only with room to spare, so the layout never flickers.
-  const change = (name, on) => {
-    if (pass > 3 || root.classList.contains(name) === on) return false;
-    root.classList.toggle(name, on);
-    settle(pass + 1);
-    return true;
-  };
-  const snug = root.classList.contains('snug');
-  const cramped = root.classList.contains('cramped');
-  if (rows > 1 && each < 150 && change('snug', true)) return;
-  if (rows === 1 && each < least && !cramped && change('cramped', true)) return;
-  if (cramped && each >= least + 60 && change('cramped', false)) return;
-  if (snug && !cramped && (room - rest - 48) / 2 >= 170 && change('snug', false)) return;
-  root.style.setProperty('--fit', Math.max(least, each) + 'px');
+  if (now.rows > 1 && now.each < 150) {
+    root.classList.add('snug');
+    now = measure();
+  }
+  if (!has('cramped') && now.rows === 1 && now.each < least) {
+    const before = now.each;
+    root.classList.add('cramped');
+    now = measure();
+    gain = now.each - before;
+  } else if (has('cramped') && now.each - gain >= least + 24) {
+    root.classList.remove('cramped');
+    now = measure();
+  }
+  if (has('snug') && !has('cramped') && now.rows === 1 && (room - 1 - now.rest - 48) / 2 >= 170) {
+    root.classList.remove('snug');
+    now = measure();
+  }
+  root.style.setProperty('--fit', Math.max(least, now.each) + 'px');
 }
 
 const call = (name, input) => ask('call', name, input);
@@ -120,5 +135,5 @@ if (boot.fullscreen) {
 // so the card could grow for a tall change but not shrink again after it.
 new ResizeObserver(() => {
   settle();
-  post('size', { height: document.body.scrollHeight });
+  post('size', { height: height() });
 }).observe(document.body);

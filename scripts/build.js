@@ -37,6 +37,8 @@ const page = `<!doctype html>
 <meta name="color-scheme" content="dark">
 <style>
 html, body { margin: 0; background: transparent; color: #a8a6b8; font: 14px system-ui, sans-serif }
+html { overflow: hidden; scrollbar-width: thin; scrollbar-color: #45435a transparent }
+html.scroll { overflow-y: auto }
 iframe { display: block; width: 100%; height: 0; border: 0; background: transparent }
 iframe.loading { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none }
 .full iframe { height: 100vh }
