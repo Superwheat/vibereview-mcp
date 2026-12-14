@@ -40,7 +40,7 @@ Ask your agent before it edits so it captures the original state:
 
 > Use VibeReview for the menu redesign. Capture each screen before you edit, give me one card per change with highlights, and wait for my feedback.
 
-Or ask it to **show the VibeReview demo** to try the four-card sample.
+Or ask it to **show the VibeReview demo** to try the five-card sample.
 
 | Gesture | Action |
 | --- | --- |
