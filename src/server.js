@@ -40,7 +40,7 @@ if (demo) {
   const { target } = await preview(review.reviewId);
   console.log(`T3 preview_open ${JSON.stringify({ target, open: true, reuseExistingTab: false })}\nPress Ctrl+C to stop.`);
 } else {
-  const server = new McpServer({ name: 'vibereview', version: '0.1.5' }, { instructions });
+  const server = new McpServer({ name: 'vibereview', version: '0.1.6' }, { instructions });
   const reviewId = z.uuid();
   const page = {
     offset: z.int().nonnegative().default(0),

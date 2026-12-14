@@ -1,6 +1,6 @@
 {
   "name": "vibereview-mcp",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "MCP server that shows an agent's visual changes as swipeable before/after cards, with highlights, synchronized video and marked-up feedback.",
   "keywords": [
     "mcp",

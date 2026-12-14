@@ -5,7 +5,7 @@
 import { App } from '@modelcontextprotocol/ext-apps/app-with-deps';
 
 /* global UI_HTML, UI_BUILD */
-const app = new App({ name: 'VibeReview', version: '0.1.5' }, { availableDisplayModes: ['inline', 'fullscreen'] });
+const app = new App({ name: 'VibeReview', version: '0.1.6' }, { availableDisplayModes: ['inline', 'fullscreen'] });
 const status = document.getElementById('status');
 const frames = new Set();
 let session;

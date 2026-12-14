@@ -121,7 +121,8 @@ async function load(refresh = false) {
     } else if (drafts.has(old.id)) review.changes[i] = old;
   }
   changes = review.changes;
-  const resume = !refresh && changes.findIndex(item => item.id === api.resume?.id);
+  // A newer UI build opens on the change the old one was showing.
+  const resume = refresh ? -1 : changes.findIndex(item => item.id === api.resume?.id);
   if (conflict !== undefined) {
     display(conflict);
     message('This decision changed elsewhere. Review it again before saving.');
