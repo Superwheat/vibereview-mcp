@@ -78,6 +78,8 @@ if (boot.fullscreen) {
   expand.onclick = () => ask('mode');
   setMode(boot.full);
 }
-// The shell sizes this frame to its content while the app is inline.
-new ResizeObserver(() => post('size', { height: document.documentElement.scrollHeight }))
-  .observe(document.documentElement);
+// The shell sizes this frame to its content while the app is inline. The body
+// is measured, not the document: a document is never shorter than its frame,
+// so the card could grow for a tall change but not shrink again after it.
+new ResizeObserver(() => post('size', { height: document.body.scrollHeight }))
+  .observe(document.body);

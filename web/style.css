@@ -70,8 +70,6 @@ h1 { margin-top: 10px; font-weight: 650; letter-spacing: -.04em; font-size: clam
 .zoom { background: var(--control); border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow) }
 .zoom button { border: 0; box-shadow: none; height: 34px; width: 32px }
 #scale { width: 52px; padding: 0; font-variant-numeric: tabular-nums }
-#areas[hidden] { display: none }
-#area { min-width: 34px; text-align: center; color: var(--ink); font-size: 12px; font-weight: 560; font-variant-numeric: tabular-nums }
 .zoom svg { width: 16px }
 
 /* The inner frame always matches the rendered media, including when letterboxed. */
@@ -106,6 +104,14 @@ figcaption span { margin-left: auto; color: var(--muted); font-size: 12px; font-
 .frame { position: absolute; pointer-events: none; opacity: 0 }
 .frame.ready { opacity: 1; transition: opacity .2s }
 .frame img, .frame video, .frame canvas { width: 100%; height: 100%; display: block }
+/* Changes too far apart to frame together each get a tile, cut the same way on both sides. */
+.tiles { position: absolute; inset: 0; display: none }
+.tile { position: absolute; overflow: hidden; border-radius: 7px; background: #09090c }
+.mosaic .tiles { display: block }
+.mosaic .viewport { background: var(--panel) }
+.mosaic .viewport > .frame { display: none }
+/* Videos play here unseen; the views show them on canvases. */
+#reels { position: fixed; left: 0; top: 0; width: 2px; height: 2px; overflow: hidden; opacity: 0; pointer-events: none }
 .mark {
   position: absolute; border: 3px solid var(--mark); border-radius: 9px;
   box-shadow: 0 0 0 1px #291b1266, 0 2px 6px #19182873, inset 0 0 0 1px #291b1255;
@@ -116,6 +122,7 @@ figcaption span { margin-left: auto; color: var(--muted); font-size: 12px; font-
 }
 .frame .marker { position: absolute; transform: translate(-50%, -50%); box-shadow: 0 1px 4px #251d1378 }
 .unmarked .mark, .unmarked .marker { display: none }
+.mark.lit { box-shadow: 0 0 0 2px #fff, 0 0 16px 3px var(--mark) }
 /* The user's own marks: a numbered circle at a spot, and the outline they drew. */
 .note.pin {
   position: absolute; display: grid; place-items: center; width: 22px; height: 22px; translate: -50% -50%;
@@ -133,7 +140,7 @@ figcaption span { margin-left: auto; color: var(--muted); font-size: 12px; font-
 #time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px }
 #notes { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; margin: 16px 0 0 }
 #notes button { height: auto; padding: 7px 10px; color: var(--secondary); font-weight: 450; text-align: left; gap: 10px; max-width: 100%; overflow-wrap: anywhere }
-#notes button:hover, #notes button[aria-pressed=true] { background: var(--control); color: var(--ink) }
+#notes button:hover, #notes button.lit, #notes button[aria-pressed=true] { background: var(--control); color: var(--ink) }
 #notes svg { color: var(--muted); width: 16px }
 #comment { max-width: 650px; max-height: 8em; overflow-y: auto; margin: 14px auto; padding: 14px; background: #301b26; color: #ffabc0; overflow-wrap: anywhere; white-space: pre-wrap; border-radius: 8px }
 

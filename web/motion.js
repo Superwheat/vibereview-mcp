@@ -117,15 +117,10 @@ function detach(lean, p) {
   if (lean) ghost.dataset.lean = lean;
   Object.assign(ghost.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
   ghost.style.setProperty('--p', p);
-  // A copied video would load again. Freeze the frame on screen instead.
-  const videos = pair.querySelectorAll('video');
-  ghost.querySelectorAll('video').forEach((copy, i) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = videos[i].videoWidth;
-    canvas.height = videos[i].videoHeight;
-    canvas.getContext('2d').drawImage(videos[i], 0, 0);
-    copy.removeAttribute('src');
-    copy.replaceWith(canvas);
+  // Videos are shown on canvases, and a copied canvas is blank: keep its picture.
+  const canvases = pair.querySelectorAll('canvas');
+  ghost.querySelectorAll('canvas').forEach((copy, i) => {
+    if (copy.width && copy.height) copy.getContext('2d').drawImage(canvases[i], 0, 0);
   });
   document.body.append(ghost);
   set('gone', '', 0);

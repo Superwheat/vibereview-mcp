@@ -1,4 +1,4 @@
-import { compare, pause } from './comparison.js';
+import { back, compare, pause, step } from './comparison.js';
 import { dissolve, enter, fling, glide, hold, settle } from './motion.js';
 import { draft, drawMarks, lightMark, removeMark, restoreMark, startMarking, startWith, stopMarking } from './annotate.js';
 import { chipIds, dropChip, insertChip, noteText, renumber, setNote, showNote } from './note.js';
@@ -426,19 +426,23 @@ document.addEventListener('keydown', event => {
   if (event.altKey || event.metaKey || event.ctrlKey || event.repeat || busy()) return;
   if (event.target === $('seek') && event.key.startsWith('Arrow')) return;
   const key = event.key.toLowerCase();
-  if (key === 'n' && !browsing && current >= 0 && !$('areas').hidden) {
+  if (key === 'n' && !browsing && current >= 0) {
     event.preventDefault();
-    return $(event.shiftKey ? 'areaPrevious' : 'areaNext').click();
+    return step(event.shiftKey ? -1 : 1);
   }
   if (browsing && key === 'escape') return $('back').click();
   if (browsing || event.target === $('search')) return;
   if (key === 'z') return document.querySelector('.undo').click();
   if (key === '?') return $('shortcuts').click();
   if (current < 0) return;
+  // Esc only ever goes back: to the opening view, then out of the expanded comparison.
+  if (key === 'escape') {
+    if (!back() && document.body.classList.contains('expanded')) $('expand').click();
+    return event.preventDefault();
+  }
   const action = {
     arrowright: 'approve', arrowleft: 'reject', s: 'skip', k: 'previous', j: 'next',
     h: 'highlights', f: 'expand', '+': 'plus', '=': 'plus', '-': 'minus',
-    escape: $('minus').disabled && document.body.classList.contains('expanded') ? 'expand' : 'scale',
     ' ': $('player').hidden ? null : 'play',
   }[key];
   if (action) {

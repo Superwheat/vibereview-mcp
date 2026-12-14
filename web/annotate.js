@@ -1,11 +1,15 @@
 // Marks for a rejection: a tap pins a spot, a press and drag circles an area.
-// Points are percentages of the full capture, so they follow zoom and pan.
+// Points are percentages of the full capture, so they follow zoom and pan and
+// show in every view of that capture.
 const pair = document.getElementById('pair');
-const frames = [...pair.querySelectorAll('.frame')];
 const sides = ['before', 'after'];
+const sideOf = frame => sides[[...pair.children].indexOf(frame.closest('figure'))];
+// The viewer sets now() while a video plays, so a mark records its moment.
+export const timing = { now: null };
 const svg = 'http://www.w3.org/2000/svg';
 let marking = false;
 let marks = [];
+let shown = [];
 let stroke;
 let ids = 0;
 let changed = () => {};
@@ -13,8 +17,7 @@ let changed = () => {};
 const round = value => Math.round(value * 10) / 10;
 const path = points => 'M' + points.map(point => point.join(' ')).join('L');
 
-function draw({ id, side, points }, number) {
-  const frame = frames[sides.indexOf(side)];
+function draw(frame, { id, points }, number) {
   if (points.length > 1) {
     const ink = document.createElementNS(svg, 'svg');
     ink.setAttribute('class', 'note ink');
@@ -39,9 +42,15 @@ function draw({ id, side, points }, number) {
 
 // Show a set of marks: saved ones for a rejected change, or the draft.
 export function drawMarks(list = marks) {
+  shown = list;
   for (const note of pair.querySelectorAll('.note')) note.remove();
-  list.forEach((mark, i) => draw(mark, i + 1));
+  for (const frame of pair.querySelectorAll('.frame')) {
+    const side = sideOf(frame);
+    list.forEach((mark, i) => { if (mark.side === side) draw(frame, mark, i + 1); });
+  }
 }
+// Draw them again after the viewer rebuilds its views.
+export const redrawMarks = () => drawMarks(shown);
 
 // Start marking. Without a list, the previous draft continues. Each draft
 // mark gets an id so the note can follow it through renumbering.
@@ -83,15 +92,17 @@ export function lightMark(id, on) {
   for (const element of pair.querySelectorAll(`.note[data-mark="${id}"]`)) element.classList.toggle('lit', on);
 }
 
+// The view of a capture under the pointer, if any.
 function locate(event) {
-  for (const [i, frame] of frames.entries()) {
-    const view = frame.parentElement.getBoundingClientRect();
+  for (const frame of pair.querySelectorAll('.frame')) {
     const rect = frame.getBoundingClientRect();
+    if (!rect.width) continue;
+    const view = frame.parentElement.getBoundingClientRect();
     const { clientX: x, clientY: y } = event;
     if (x >= Math.max(view.left, rect.left) && x <= Math.min(view.right, rect.right) &&
-        y >= Math.max(view.top, rect.top) && y <= Math.min(view.bottom, rect.bottom)) return i;
+        y >= Math.max(view.top, rect.top) && y <= Math.min(view.bottom, rect.bottom)) return frame;
   }
-  return -1;
+  return null;
 }
 
 function point(event, frame = stroke.frame) {
@@ -119,8 +130,7 @@ function simplify(points, tolerance = .8) {
 }
 
 function commit(frame, points) {
-  const video = frame.querySelector('video');
-  const mark = { id: ++ids, side: sides[frames.indexOf(frame)], points, ...(video ? { at: round(video.currentTime) } : {}) };
+  const mark = { id: ++ids, side: sideOf(frame), points, ...(timing.now ? { at: round(timing.now()) } : {}) };
   marks.push(mark);
   drawMarks();
   changed({ type: 'add', mark });
@@ -138,11 +148,11 @@ function own(type, handler) {
 
 own('pointerdown', event => {
   if (!event.isPrimary || event.button !== 0 || marks.length >= 20) return;
-  const index = locate(event);
-  if (index < 0) return;
+  const frame = locate(event);
+  if (!frame) return;
   event.preventDefault();
   pair.setPointerCapture(event.pointerId);
-  stroke = { id: event.pointerId, frame: frames[index], side: sides[index], x: event.clientX, y: event.clientY, moved: false };
+  stroke = { id: event.pointerId, frame, x: event.clientX, y: event.clientY, moved: false };
   stroke.points = [point(event)];
 });
 
@@ -201,9 +211,9 @@ pair.addEventListener('pointerdown', event => {
     tap = null;
     return;
   }
-  const index = locate(event);
-  if (index < 0) return;
-  press = { id: event.pointerId, x: event.clientX, y: event.clientY, frame: frames[index], at: point(event, frames[index]) };
+  const frame = locate(event);
+  if (!frame) return;
+  press = { id: event.pointerId, x: event.clientX, y: event.clientY, frame, at: point(event, frame) };
   press.timer = setTimeout(() => {
     const { id, x, y, frame, at } = press;
     press = null;

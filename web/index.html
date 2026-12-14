@@ -38,15 +38,10 @@
           <h1 id="title" aria-live="polite"></h1>
         </div>
         <div class="tools">
-          <div class="zoom" id="areas" hidden>
-            <button class="icon" id="areaPrevious" aria-label="Previous changed area" title="Previous changed area (Shift+N)"><svg><use href="icons.svg#chevron-left"/></svg></button>
-            <span id="area" aria-live="polite"></span>
-            <button class="icon" id="areaNext" aria-label="Next changed area" title="Next changed area (N)"><svg><use href="icons.svg#chevron-right"/></svg></button>
-          </div>
           <button id="highlights" aria-pressed="true" title="Toggle highlights (H)"><svg><use href="icons.svg#scan"/></svg>Highlights</button>
           <div class="zoom">
             <button class="icon" id="minus" aria-label="Zoom out" title="Zoom out"><svg><use href="icons.svg#minus"/></svg></button>
-            <button id="scale" title="Reset zoom (Esc)">100%</button>
+            <button id="scale" title="Show the whole capture">100%</button>
             <button class="icon" id="plus" aria-label="Zoom in" title="Zoom in"><svg><use href="icons.svg#plus"/></svg></button>
           </div>
           <button id="expand" class="icon" aria-label="Expand comparison" title="Expand comparison (F)" aria-pressed="false"><svg><use href="icons.svg#maximize"/></svg></button>
@@ -55,13 +50,14 @@
       <div id="pair" class="pair">
         <figure>
           <figcaption>Before<span></span></figcaption>
-          <div class="viewport"><div class="frame"></div></div>
+          <div class="viewport"><div class="frame"></div><div class="tiles"></div></div>
         </figure>
         <figure>
           <figcaption>After<span></span></figcaption>
-          <div class="viewport"><div class="frame"></div></div>
+          <div class="viewport"><div class="frame"></div><div class="tiles"></div></div>
         </figure>
       </div>
+      <div id="reels" aria-hidden="true"></div>
       <div id="player" hidden>
         <button id="play" class="icon" aria-label="Play both videos" title="Play or pause (Space)"><svg><use href="icons.svg#play"/></svg></button>
         <input id="seek" type="range" min="0" max="1" value="0" step="0.01" aria-label="Seek both videos">
@@ -121,11 +117,12 @@
       <dt>Undo last decision</dt><dd>Z</dd>
       <dt>Previous / next change</dt><dd>K / J</dd>
       <dt>Show or hide highlights</dt><dd>H</dd>
-      <dt>Next / previous changed area</dt><dd>N / Shift + N</dd>
+      <dt>Look closer at a spot / go back</dt><dd>Double-click</dd>
+      <dt>Look at each highlight in turn</dt><dd>N / Shift + N</dd>
       <dt>Zoom in / out</dt><dd>+ / −</dd>
       <dt>Expand comparison</dt><dd>F</dd>
       <dt>Play or pause video</dt><dd>Space</dd>
-      <dt>Reset view / close</dt><dd>Esc</dd>
+      <dt>Back to the changes / close</dt><dd>Esc</dd>
     </dl>
   </dialog>
 </body>
