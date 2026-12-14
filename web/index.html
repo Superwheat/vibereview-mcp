@@ -38,6 +38,11 @@
           <h1 id="title" aria-live="polite"></h1>
         </div>
         <div class="tools">
+          <div class="zoom" id="areas" hidden>
+            <button class="icon" id="areaPrevious" aria-label="Previous changed area" title="Previous changed area (Shift+N)"><svg><use href="icons.svg#chevron-left"/></svg></button>
+            <span id="area" aria-live="polite"></span>
+            <button class="icon" id="areaNext" aria-label="Next changed area" title="Next changed area (N)"><svg><use href="icons.svg#chevron-right"/></svg></button>
+          </div>
           <button id="highlights" aria-pressed="true" title="Toggle highlights (H)"><svg><use href="icons.svg#scan"/></svg>Highlights</button>
           <div class="zoom">
             <button class="icon" id="minus" aria-label="Zoom out" title="Zoom out"><svg><use href="icons.svg#minus"/></svg></button>
@@ -116,6 +121,7 @@
       <dt>Undo last decision</dt><dd>Z</dd>
       <dt>Previous / next change</dt><dd>K / J</dd>
       <dt>Show or hide highlights</dt><dd>H</dd>
+      <dt>Next / previous changed area</dt><dd>N / Shift + N</dd>
       <dt>Zoom in / out</dt><dd>+ / −</dd>
       <dt>Expand comparison</dt><dd>F</dd>
       <dt>Play or pause video</dt><dd>Space</dd>

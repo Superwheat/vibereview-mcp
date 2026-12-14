@@ -8,9 +8,14 @@ const frames = [...pair.querySelectorAll('.frame')];
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 const offset = (view, size, center) => size <= view ? (view - size) / 2 : clamp(view / 2 - size * center, view - size, 0);
 let zoom = 1;
-// The view a card opens with, framed on its changes. Swiping works up to it;
+// A card opens framed on its changes. Highlights too far apart to frame together
+// become areas the user steps through. Swiping works at an area's framing;
 // zooming in further pans instead.
+let views = [];
+let view = 0;
 let rest = { zoom: 1, centers: null };
+let tween;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const panning = () => zoom > rest.zoom * 1.005;
 let drag;
 let lastTap;
@@ -64,11 +69,13 @@ function placeMarkers(markers, width, height) {
 new ResizeObserver(layout).observe(pair);
 
 const middle = b => ({ x: (b.x + b.width / 2) / 100, y: (b.y + b.height / 2) / 100 });
-// Zoom so the changed area fills about half of each dimension, keeping the
-// surroundings in view; never past 3x.
-function framing({ highlights }) {
+const fill = .8;
+const deepest = 4;
+// Frame boxes ([before, after] pairs) so they fill most of the view with a small
+// margin, without enlarging past the point where captures turn soft.
+function fit(pairs) {
   const union = side => {
-    const boxes = highlights.map(h => side ? h.after ?? h.before : h.before);
+    const boxes = pairs.map(pair => pair[side]);
     const x = Math.min(...boxes.map(b => b.x));
     const y = Math.min(...boxes.map(b => b.y));
     return {
@@ -80,12 +87,68 @@ function framing({ highlights }) {
   const areas = [union(0), union(1)];
   const width = Math.max(...areas.map(a => a.width));
   const height = Math.max(...areas.map(a => a.height));
-  const value = clamp(Math.min(55 / width, 55 / height), 1, 3);
-  return { zoom: value < 1.05 ? 1 : value, centers: value < 1.05 ? null : areas.map(middle) };
+  const value = clamp(Math.min(fill * 100 / width, fill * 100 / height), 1, deepest);
+  return value < 1.05 ? { zoom: 1, centers: null } : { zoom: value, centers: areas.map(middle) };
+}
+// Merge highlights while the shared framing stays close to their own.
+function plan(highlights) {
+  let groups = highlights.map((h, i) => {
+    const pairs = [[h.before, h.after ?? h.before]];
+    return { members: [i], pairs, ...fit(pairs) };
+  });
+  while (groups.length > 1) {
+    let best;
+    for (let i = 0; i < groups.length; i++) {
+      for (let j = i + 1; j < groups.length; j++) {
+        const pairs = [...groups[i].pairs, ...groups[j].pairs];
+        const merged = fit(pairs);
+        if (merged.zoom < .6 * Math.min(groups[i].zoom, groups[j].zoom)) continue;
+        if (!best || merged.zoom > best.zoom) best = { ...merged, pairs, i, j };
+      }
+    }
+    if (!best) break;
+    const members = [...groups[best.i].members, ...groups[best.j].members].sort((a, b) => a - b);
+    groups = groups.filter((_, k) => k !== best.i && k !== best.j);
+    groups.push({ members, pairs: best.pairs, zoom: best.zoom, centers: best.centers });
+  }
+  return groups.sort((a, b) => a.members[0] - b.members[0]);
+}
+const near = target => Math.abs(zoom - target.zoom) < .01 && (!target.centers || centers.every((c, i) =>
+  Math.abs(c.x - target.centers[i].x) < .002 && Math.abs(c.y - target.centers[i].y) < .002));
+const framed = () => rest.zoom > 1 && near(rest);
+
+// Glide to a framing instead of jumping, so the user sees where they went.
+function glideTo(target) {
+  cancelAnimationFrame(tween);
+  const goal = { zoom: target.zoom, centers: target.centers ?? frames.map(() => ({ x: .5, y: .5 })) };
+  if (reduceMotion.matches || !centers) return setZoom(goal.zoom, goal.centers);
+  const start = { zoom, centers: centers.map(c => ({ ...c })) };
+  const begin = performance.now();
+  const step = now => {
+    const t = Math.min(1, (now - begin) / 340);
+    const e = 1 - (1 - t) ** 3;
+    setZoom(start.zoom * (goal.zoom / start.zoom) ** e, start.centers.map((c, i) => ({
+      x: c.x + (goal.centers[i].x - c.x) * e, y: c.y + (goal.centers[i].y - c.y) * e,
+    })));
+    if (t < 1) tween = requestAnimationFrame(step);
+  };
+  tween = requestAnimationFrame(step);
 }
 function reset() {
-  setZoom(rest.zoom, rest.centers);
+  glideTo(rest);
 }
+function show(index, { glide = true, cue = true } = {}) {
+  view = (index + views.length) % views.length;
+  rest = views[view];
+  $('area').textContent = `${view + 1}/${views.length}`;
+  const at = cue && highlightsAt[views[view].members.find(i => highlightsAt[i] !== undefined)];
+  if (at !== undefined && at !== false) seek(at);
+  if (glide) reset();
+  else setZoom(rest.zoom, rest.centers);
+}
+let highlightsAt = [];
+$('areaNext').onclick = () => show(view + 1);
+$('areaPrevious').onclick = () => show(view - 1);
 function setZoom(value, boxes) {
   zoom = value < 1.005 ? 1 : Math.min(value, 8);
   if (zoom === 1) centers = frames.map(() => ({ x: .5, y: .5 }));
@@ -96,13 +159,16 @@ function setZoom(value, boxes) {
   pair.classList.toggle('panning', panning());
   const gesture = matchMedia('(pointer: coarse)').matches ? 'Double-tap' : 'Scroll';
   $('hint').textContent = panning()
-    ? 'Drag to pan both views. Double-tap or zoom out to swipe.'
-    : `Swipe left to reject or right to approve. Tap or hold and draw to point something out. ${gesture} to zoom.`;
-  for (const button of $('notes').children) {
-    const focused = button.boxes === boxes;
+    ? 'Drag to pan both views. Double-tap or press Esc to swipe again.'
+    : views.length > 1
+      ? `Swipe left to reject or right to approve. ${views.length} changed areas: press N or use the arrows above to see each.`
+      : `Swipe left to reject or right to approve. Tap or hold and draw to point something out. ${gesture} to zoom.`;
+  const inView = framed() ? views[view]?.members ?? [] : [];
+  [...$('notes').children].forEach((button, i) => {
+    const focused = inView.includes(i);
     button.setAttribute('aria-pressed', focused);
     button.querySelector('use').setAttribute('href', 'icons.svg#zoom-' + (focused ? 'out' : 'in'));
-  }
+  });
   layout();
 }
 
@@ -114,6 +180,7 @@ function viewCenter(frame, x = .5, y = .5) {
   };
 }
 function zoomAt(view, event, value) {
+  cancelAnimationFrame(tween);
   const next = clamp(value, 1, 8);
   if (next === zoom) return;
   const rect = view.getBoundingClientRect();
@@ -125,8 +192,7 @@ function zoomAt(view, event, value) {
 }
 // Back to the framed view; from there, the whole capture.
 $('scale').onclick = () => {
-  const framed = rest.zoom > 1 && Math.abs(zoom - rest.zoom) < .01 && centers.every((c, i) => Math.abs(c.x - rest.centers[i].x) < .001 && Math.abs(c.y - rest.centers[i].y) < .001);
-  if (framed) setZoom(1);
+  if (framed()) glideTo({ zoom: 1 });
   else reset();
 };
 $('plus').onclick = () => setZoom(zoom * 1.5);
@@ -162,10 +228,11 @@ function annotate({ before, after = before, label, at }, index) {
   button.innerHTML = '<svg><use href="icons.svg#zoom-in"/></svg>';
   button.prepend(marker, label);
   button.onclick = () => {
-    if (button.getAttribute('aria-pressed') === 'true') return reset();
     if (at !== undefined) seek(at);
-    const extent = Math.max(before.width, before.height, after.width, after.height);
-    setZoom(Math.max(1.1, 85 / extent), boxes);
+    const area = views.findIndex(v => v.members.includes(index));
+    if (area === view && framed()) return glideTo({ zoom: 1 });
+    if (views[area].zoom === 1) return glideTo({ zoom: 1 });
+    show(area, { cue: false });
   };
   $('notes').append(button);
 }
@@ -235,6 +302,7 @@ function release(x = 0) {
 
 pair.onpointerdown = event => {
   if (!event.isPrimary || event.button !== 0 || $('approve').disabled) return;
+  cancelAnimationFrame(tween);
   pair.setPointerCapture(event.pointerId);
   drag = {
     id: event.pointerId, x: event.clientX, y: event.clientY,
@@ -264,7 +332,7 @@ pair.onpointerup = event => {
   if (tap && lastTap && event.timeStamp - lastTap.timeStamp < 320 &&
       Math.hypot(event.clientX - lastTap.clientX, event.clientY - lastTap.clientY) < 22) {
     if (panning()) reset();
-    else zoomAt(drag.view, event, Math.max(2.5, zoom * 2));
+    else zoomAt(drag.view, event, Math.min(8, Math.max(2.5, zoom * 2)));
     lastTap = null;
   } else lastTap = tap ? event : null;
   release(!panning() && Math.abs(dx) > Math.abs(dy) * 1.3 ? dx : 0);
@@ -338,8 +406,12 @@ export function compare(item, loaded, fail) {
   });
   item.highlights.forEach(annotate);
   drawMarks(item.marks ?? []);
-  rest = framing(item);
-  reset();
+  cancelAnimationFrame(tween);
+  highlightsAt = item.highlights.map(h => h.at);
+  views = plan(item.highlights);
+  $('areas').hidden = views.length < 2;
+  centers = frames.map(() => ({ x: .5, y: .5 }));
+  show(0, { glide: false, cue: false });
   Promise.all(captures).then(results => {
     if (!results[0].media.isConnected) return;
     pair.style.setProperty('--ratio', Math.min(...results.map(r => r.ratio)));

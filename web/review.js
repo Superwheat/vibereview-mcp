@@ -426,6 +426,10 @@ document.addEventListener('keydown', event => {
   if (event.altKey || event.metaKey || event.ctrlKey || event.repeat || busy()) return;
   if (event.target === $('seek') && event.key.startsWith('Arrow')) return;
   const key = event.key.toLowerCase();
+  if (key === 'n' && !browsing && current >= 0 && !$('areas').hidden) {
+    event.preventDefault();
+    return $(event.shiftKey ? 'areaPrevious' : 'areaNext').click();
+  }
   if (browsing && key === 'escape') return $('back').click();
   if (browsing || event.target === $('search')) return;
   if (key === 'z') return document.querySelector('.undo').click();
