@@ -2,7 +2,7 @@
 
 Swipe through an AI agent's visual changes inline in chat: before/after screenshots or synced videos, numbered highlights, and marked-up feedback the agent reads back.
 
-![VibeReview demo showing a before/after review card, swiping right to approve, and drawing an outline with a rejection note](docs/demo.gif)
+![VibeReview demo showing a before/after review card, swiping right to approve, and drawing an outline with a rejection note](docs/demo.webp)
 
 ## Install
 
