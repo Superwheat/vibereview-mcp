@@ -43,7 +43,8 @@
     "demo": "node src/index.js --demo",
     "prepare": "node scripts/build.js",
     "test": "node scripts/build.js && node --test",
-    "prepublishOnly": "npm test"
+    "prepublishOnly": "npm test",
+    "release": "node scripts/release.js"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

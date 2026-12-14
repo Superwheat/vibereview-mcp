@@ -6,43 +6,30 @@ Swipe through an AI agent's visual changes inline in chat: before/after screensh
 
 ## Install
 
-Requires [Node.js](https://nodejs.org) 22.13 or newer and Git.
+Needs [Node.js](https://nodejs.org) 22.13 or newer. One line installs it and registers it with Claude Code and Codex:
 
 ```sh
-git clone https://github.com/Superwheat/vibereview-mcp
-cd vibereview-mcp
-npm ci
+# macOS / Linux
+curl -fsSL https://github.com/Superwheat/vibereview-mcp/releases/latest/download/install.sh | sh
 ```
 
-Then, from that folder, register it with your agent:
-
-```sh
-# Claude Code
-claude mcp add --scope user vibereview -- node "$PWD/src/index.js"
-
-# Codex
-codex mcp add vibereview -- node "$PWD/src/index.js"
+```powershell
+# Windows (PowerShell)
+irm https://github.com/Superwheat/vibereview-mcp/releases/latest/download/install.ps1 | iex
 ```
 
-Or add it to any JSON MCP client (Cursor, Windsurf, Claude Desktop) with the full path to the clone:
-
-```json
-{
-  "mcpServers": {
-    "vibereview": {
-      "command": "node",
-      "args": ["/path/to/vibereview-mcp/src/index.js"]
-    }
-  }
-}
-```
-
-Open a new chat afterwards. To update, run `git pull` and `npm ci` in the folder.
+Open a new chat afterwards. Run the same line again to update.
 
 <details>
-<summary>T3 Code and storage</summary>
+<summary>Other clients, T3 Code, and storage</summary>
 
-- **T3 Code**: add an MCP server named `vibereview` with the command `node` and the full path to `src/index.js` as its argument, then open a new chat.
+- **Other MCP clients** (Cursor, Windsurf, Claude Desktop, T3 Code): add a stdio server named `vibereview` with the command `node` and the path the installer prints, `~/.vibereview/app/src/index.js`, written out in full:
+
+  ```json
+  { "mcpServers": { "vibereview": { "command": "node", "args": ["/Users/you/.vibereview/app/src/index.js"] } } }
+  ```
+
+- **From source**: `git clone` this repo, run `npm ci`, and point your client at `node` with the full path to `src/index.js`.
 - **Storage**: reviews are saved in `~/.vibereview` (set `VIBEREVIEW_HOME` to override). Your agent gets the tool workflow from the MCP server itself.
 
 </details>
