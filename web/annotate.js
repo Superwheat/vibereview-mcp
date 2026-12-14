@@ -111,6 +111,11 @@ function point(event, frame = stroke.frame) {
   return [clamp((event.clientX - rect.left) / rect.width * 100), clamp((event.clientY - rect.top) / rect.height * 100)];
 }
 
+// Points are in percent of the whole capture. A zoomed-in view shows a small
+// part of it, so distances that are fine at 100% shrink with the view and a
+// small circle stays round. Marks are saved to a tenth of a percent.
+const fine = (frame, distance) => Math.max(.2, distance * frame.parentElement.clientWidth / frame.offsetWidth);
+
 // Drop points that sit within a small tolerance of the line through their
 // neighbors (Douglas–Peucker). A drawn circle keeps its shape in far fewer points.
 function simplify(points, tolerance = .8) {
@@ -162,7 +167,7 @@ own('pointermove', event => {
   stroke.moved = true;
   const next = point(event);
   const last = stroke.points.at(-1);
-  if (Math.hypot(next[0] - last[0], next[1] - last[1]) < .6) return;
+  if (Math.hypot(next[0] - last[0], next[1] - last[1]) < fine(stroke.frame, .6)) return;
   stroke.points.push(next);
   if (!stroke.ink) {
     stroke.ink = document.createElementNS(svg, 'svg');
@@ -177,7 +182,7 @@ own('pointermove', event => {
 
 own('pointerup', event => {
   if (stroke?.id !== event.pointerId) return;
-  let points = stroke.moved ? simplify(stroke.points) : stroke.points.slice(0, 1);
+  let points = stroke.moved ? simplify(stroke.points, fine(stroke.frame, .8)) : stroke.points.slice(0, 1);
   // Keep long outlines to an even sample that still shows their shape.
   if (points.length > 64) points = Array.from({ length: 64 }, (_, i) => points[Math.round(i * (points.length - 1) / 63)]);
   const { frame } = stroke;
