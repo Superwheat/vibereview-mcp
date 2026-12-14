@@ -1,11 +1,23 @@
-import { randomUUID } from 'node:crypto';
-import { open as openFile, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { open as openFile, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getUiCapability, registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { z } from 'zod';
 import { readDecisions, sentDecisions } from './schema.js';
 
 const resourceUri = 'ui://vibereview/review.html';
+const uiFile = new URL('../dist/ui.html', import.meta.url);
+
+// The embedded app's shell swaps in a newer review UI when this ID changes.
+let ui = { mtime: 0 };
+async function currentUi() {
+  const { mtimeMs } = await stat(uiFile);
+  if (mtimeMs !== ui.mtime) {
+    const text = await readFile(uiFile, 'utf8');
+    ui = { mtime: mtimeMs, text, build: createHash('sha256').update(text).digest('hex').slice(0, 12) };
+  }
+  return ui;
+}
 
 // Keep video transfers below typical message size limits. The client requests
 // chunks only for the pair currently on screen.
@@ -22,7 +34,6 @@ async function mediaChunk(store, reviewId, { name, offset }) {
 }
 
 export function registerViewer(server, store, preview, createDemo) {
-  const sessions = new Map();
   registerAppResource(server, 'VibeReview', resourceUri, {}, async () => ({
     contents: [{
       uri: resourceUri, mimeType: RESOURCE_MIME_TYPE,
@@ -46,11 +57,7 @@ export function registerViewer(server, store, preview, createDemo) {
         next: 'The review is in this chat. Call get_results once with waitSeconds=300. If still pending, end your turn: the review posts a message here when the user finishes.',
       } : await preview(reviewId);
       const result = { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
-      if (embedded) {
-        const session = randomUUID();
-        sessions.set(session, reviewId);
-        result._meta = { session };
-      }
+      if (embedded) result._meta = { session: store.openSession(reviewId) };
       return result;
     });
 
@@ -62,10 +69,10 @@ export function registerViewer(server, store, preview, createDemo) {
         _meta: { ui: { resourceUri, visibility: ['app'] } },
         inputSchema: { session: z.uuid(), ...input },
       }, async ({ session, ...args }) => {
-        const reviewId = sessions.get(session);
+        const reviewId = store.sessionReview(session);
         if (!reviewId) throw new Error('Reopen this review to reconnect.');
         const value = await handler(reviewId, args);
-        return { content: [], structuredContent: { value: value ?? null } };
+        return { content: [], structuredContent: { value: value ?? null, build: (await currentUi()).build } };
       });
     }
 
@@ -74,10 +81,15 @@ export function registerViewer(server, store, preview, createDemo) {
       request: z.union([
         z.object({ revision: z.int().nonnegative() }),
         z.object({ name: z.string().min(1), offset: z.int().nonnegative() }),
+        z.object({ ui: z.int().nonnegative() }),
       ]),
-    }, (id, { request }) => request.name
-      ? mediaChunk(store, id, request)
-      : store.review(id, request.revision));
+    }, async (id, { request }) => {
+      if (request.name) return mediaChunk(store, id, request);
+      if (request.ui === undefined) return store.review(id, request.revision);
+      const { text, build } = await currentUi();
+      const end = request.ui + 256 * 1024;
+      return { build, text: text.slice(request.ui, end), done: end >= text.length };
+    });
     appTool('save_decisions', 'Save review decisions', false, sentDecisions,
       (id, input) => store.decideBatch(id, readDecisions(input, store.review(id, -1).changes.map(change => change.id))));
   };

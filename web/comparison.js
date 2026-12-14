@@ -8,6 +8,10 @@ const frames = [...pair.querySelectorAll('.frame')];
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 const offset = (view, size, center) => size <= view ? (view - size) / 2 : clamp(view / 2 - size * center, view - size, 0);
 let zoom = 1;
+// The view a card opens with, framed on its changes. Swiping works up to it;
+// zooming in further pans instead.
+let rest = { zoom: 1, centers: null };
+const panning = () => zoom > rest.zoom * 1.005;
 let drag;
 let lastTap;
 let videos = [];
@@ -59,16 +63,39 @@ function placeMarkers(markers, width, height) {
 }
 new ResizeObserver(layout).observe(pair);
 
+const middle = b => ({ x: (b.x + b.width / 2) / 100, y: (b.y + b.height / 2) / 100 });
+// Zoom so the changed area fills about half of each dimension, keeping the
+// surroundings in view; never past 3x.
+function framing({ highlights }) {
+  const union = side => {
+    const boxes = highlights.map(h => side ? h.after ?? h.before : h.before);
+    const x = Math.min(...boxes.map(b => b.x));
+    const y = Math.min(...boxes.map(b => b.y));
+    return {
+      x, y,
+      width: Math.max(...boxes.map(b => b.x + b.width)) - x,
+      height: Math.max(...boxes.map(b => b.y + b.height)) - y,
+    };
+  };
+  const areas = [union(0), union(1)];
+  const width = Math.max(...areas.map(a => a.width));
+  const height = Math.max(...areas.map(a => a.height));
+  const value = clamp(Math.min(55 / width, 55 / height), 1, 3);
+  return { zoom: value < 1.05 ? 1 : value, centers: value < 1.05 ? null : areas.map(middle) };
+}
+function reset() {
+  setZoom(rest.zoom, rest.centers);
+}
 function setZoom(value, boxes) {
   zoom = value < 1.005 ? 1 : Math.min(value, 8);
   if (zoom === 1) centers = frames.map(() => ({ x: .5, y: .5 }));
-  if (boxes) centers = boxes.map(b => ({ x: (b.x + b.width / 2) / 100, y: (b.y + b.height / 2) / 100 }));
+  if (boxes) centers = boxes.map(b => 'width' in b ? middle(b) : { ...b });
   $('scale').textContent = Math.round(100 * zoom) + '%';
   $('minus').disabled = zoom === 1;
   $('plus').disabled = zoom === 8;
-  pair.classList.toggle('panning', zoom > 1);
+  pair.classList.toggle('panning', panning());
   const gesture = matchMedia('(pointer: coarse)').matches ? 'Double-tap' : 'Scroll';
-  $('hint').textContent = zoom > 1
+  $('hint').textContent = panning()
     ? 'Drag to pan both views. Double-tap or zoom out to swipe.'
     : `Swipe left to reject or right to approve. Tap or hold and draw to point something out. ${gesture} to zoom.`;
   for (const button of $('notes').children) {
@@ -96,7 +123,12 @@ function zoomAt(view, event, value) {
   centers = frames.map(frame => viewCenter(frame, .5 + x * shift, .5 + y * shift));
   setZoom(next);
 }
-$('scale').onclick = () => setZoom(1);
+// Back to the framed view; from there, the whole capture.
+$('scale').onclick = () => {
+  const framed = rest.zoom > 1 && Math.abs(zoom - rest.zoom) < .01 && centers.every((c, i) => Math.abs(c.x - rest.centers[i].x) < .001 && Math.abs(c.y - rest.centers[i].y) < .001);
+  if (framed) setZoom(1);
+  else reset();
+};
 $('plus').onclick = () => setZoom(zoom * 1.5);
 $('minus').onclick = () => setZoom(zoom / 1.5);
 $('highlights').onclick = () => {
@@ -130,7 +162,7 @@ function annotate({ before, after = before, label, at }, index) {
   button.innerHTML = '<svg><use href="icons.svg#zoom-in"/></svg>';
   button.prepend(marker, label);
   button.onclick = () => {
-    if (button.getAttribute('aria-pressed') === 'true') return setZoom(1);
+    if (button.getAttribute('aria-pressed') === 'true') return reset();
     if (at !== undefined) seek(at);
     const extent = Math.max(before.width, before.height, after.width, after.height);
     setZoom(Math.max(1.1, 85 / extent), boxes);
@@ -214,7 +246,7 @@ pair.onpointermove = event => {
   if (drag?.id !== event.pointerId) return;
   const x = event.clientX - drag.x;
   const y = event.clientY - drag.y;
-  if (zoom > 1) {
+  if (panning()) {
     centers = frames.map((frame, i) => ({
       x: drag.origins[i].x - x / frame.offsetWidth,
       y: drag.origins[i].y - y / frame.offsetHeight,
@@ -231,10 +263,11 @@ pair.onpointerup = event => {
   const tap = drag.view && Math.hypot(dx, dy) < 7;
   if (tap && lastTap && event.timeStamp - lastTap.timeStamp < 320 &&
       Math.hypot(event.clientX - lastTap.clientX, event.clientY - lastTap.clientY) < 22) {
-    zoomAt(drag.view, event, zoom === 1 ? 2.5 : 1);
+    if (panning()) reset();
+    else zoomAt(drag.view, event, Math.max(2.5, zoom * 2));
     lastTap = null;
   } else lastTap = tap ? event : null;
-  release(zoom === 1 && Math.abs(dx) > Math.abs(dy) * 1.3 ? dx : 0);
+  release(!panning() && Math.abs(dx) > Math.abs(dy) * 1.3 ? dx : 0);
 };
 
 // Treat the inertial tail of a two-finger scroll as part of the same swipe.
@@ -251,7 +284,7 @@ pair.addEventListener('wheel', event => {
     zoomAt(view, event, zoom * Math.exp(-delta));
     return;
   }
-  if (zoom > 1 || event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY) * 1.3) return;
+  if (panning() || event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY) * 1.3) return;
   event.preventDefault();
   clearTimeout(wheelEnd);
   wheelEnd = setTimeout(() => {
@@ -305,7 +338,8 @@ export function compare(item, loaded, fail) {
   });
   item.highlights.forEach(annotate);
   drawMarks(item.marks ?? []);
-  setZoom(1);
+  rest = framing(item);
+  reset();
   Promise.all(captures).then(results => {
     if (!results[0].media.isConnected) return;
     pair.style.setProperty('--ratio', Math.min(...results.map(r => r.ratio)));

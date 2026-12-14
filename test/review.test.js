@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, rmSync, unlinkSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
@@ -15,10 +15,10 @@ const examples = sample.changes.map(c => ({ ...c, before: local('demo/' + c.befo
 const root = mkdtempSync(join(tmpdir(), 'vibereview-'));
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
 
-async function connect(t, home, capabilities = {}, env = {}) {
+async function connect(t, home, capabilities = {}, env = {}, entry = local('src/index.js')) {
   const client = new Client({ name: 'review-test', version: '1' }, { capabilities });
   await client.connect(new StdioClientTransport({
-    command: process.execPath, args: [local('src/index.js')],
+    command: process.execPath, args: [entry],
     env: { VIBEREVIEW_HOME: home, ...env },
   }));
   t.after(() => client.close());
@@ -166,4 +166,33 @@ test('T3 Code shows the review in chat even when its agent does not advertise MC
   assert.equal(shown.structuredContent.target, undefined);
   const { changes } = (await call('review_ui', { session: shown._meta.session, request: { revision: 0 } })).value;
   assert.equal(changes.length, 1);
+});
+
+test('edited server files reload behind the open connection without losing work in flight', async t => {
+  const copy = join(root, 'copy');
+  for (const folder of ['src', 'web', 'dist', 'demo']) cpSync(local(folder), join(copy, folder), { recursive: true });
+  copyFileSync(local('package.json'), join(copy, 'package.json'));
+  symlinkSync(local('node_modules'), join(copy, 'node_modules'), 'junction');
+  const { client, call } = await connect(t, join(root, 'reload'), {
+    extensions: { [EXTENSION_ID]: { mimeTypes: [RESOURCE_MIME_TYPE] } },
+  }, {}, join(copy, 'src', 'index.js'));
+  let changed = false;
+  client.setNotificationHandler((await import('@modelcontextprotocol/sdk/types.js')).ToolListChangedNotificationSchema, () => { changed = true; });
+  const { reviewId } = await call('create_review', { title: 'UI', changes: examples.slice(0, 1) });
+  const { session } = (await client.callTool({ name: 'show_review', arguments: { reviewId } }))._meta;
+  // The embedded app can download the UI build it is told about.
+  const first = await client.callTool({ name: 'review_ui', arguments: { session, request: { ui: 0 } } });
+  assert.equal(first.structuredContent.value.build, first.structuredContent.build);
+  assert.match(first.structuredContent.value.text, /^<!doctype html>/i);
+
+  const waiting = call('get_results', { reviewId, waitSeconds: 4 });
+  appendFileSync(join(copy, 'src', 'server.js'), '\n// edited\n');
+  const deadline = Date.now() + 10000;
+  while (!changed && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(changed, 'the client hears that the tools changed');
+  // The old worker finishes the wait it started; the new one keeps the session.
+  assert.deepEqual(await waiting, { complete: false, pending: 1, approved: 0, rejected: 0 });
+  const { value } = await call('review_ui', { session, request: { revision: 0 } });
+  assert.equal(value.changes.length, 1);
+  assert.equal((await call('get_results', { reviewId })).pending, 1);
 });

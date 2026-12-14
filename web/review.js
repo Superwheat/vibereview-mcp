@@ -121,12 +121,16 @@ async function load(refresh = false) {
     } else if (drafts.has(old.id)) review.changes[i] = old;
   }
   changes = review.changes;
+  const resume = !refresh && changes.findIndex(item => item.id === api.resume?.id);
   if (conflict !== undefined) {
     display(conflict);
     message('This decision changed elsewhere. Review it again before saving.');
-  } else if (current === -1) display(nextPending());
+  } else if (resume >= 0) display(resume);
+  else if (current === -1) display(nextPending());
   else updateDetails();
 }
+// The embedded shell swaps in a newer UI only when nothing would be lost.
+api.state = () => ({ idle: !drafts.size && !busy(), id: changes[current]?.id ?? null });
 
 async function notify(completion) {
   $('notify').hidden = true;
@@ -447,7 +451,10 @@ async function refresh() {
   }
   setTimeout(refresh, 2500);
 }
-load().then(() => setTimeout(refresh, 2500)).catch(() => {
+load().then(() => {
+  api.ready?.();
+  setTimeout(refresh, 2500);
+}).catch(() => {
   $('loading').hidden = true;
   message('Cannot load this review. Ask your agent to reopen it.');
 });

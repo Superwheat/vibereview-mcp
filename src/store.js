@@ -39,6 +39,9 @@ export class Store {
         marks TEXT DEFAULT '[]', UNIQUE (reviewId, id)
       );
       CREATE INDEX IF NOT EXISTS review_order ON changes(reviewId, seq);
+      CREATE TABLE IF NOT EXISTS sessions (
+        session TEXT PRIMARY KEY, reviewId TEXT NOT NULL, createdAt INTEGER NOT NULL
+      );
       CREATE VIEW IF NOT EXISTS progress AS
         SELECT r.*, COUNT(*) AS total, SUM(status='pending') AS pending,
           SUM(status='approved') AS approved, SUM(status='rejected') AS rejected
@@ -48,6 +51,19 @@ export class Store {
     if (!this.db.prepare('PRAGMA table_info(changes)').all().some(column => column.name === 'marks')) {
       this.db.exec(`ALTER TABLE changes ADD COLUMN marks TEXT DEFAULT '[]'`);
     }
+  }
+
+  // An embedded review keeps its session when the server reloads.
+  openSession(reviewId) {
+    const session = randomUUID();
+    const now = Date.now();
+    this.db.prepare('DELETE FROM sessions WHERE createdAt < ?').run(now - 30 * 86400000);
+    this.db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(session, reviewId, now);
+    return session;
+  }
+
+  sessionReview(session) {
+    return this.db.prepare('SELECT reviewId FROM sessions WHERE session=?').get(session)?.reviewId;
   }
 
   list(limit, offset) {

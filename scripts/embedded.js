@@ -1,70 +1,156 @@
+// The MCP App shell. It owns the host connection and shows the review UI
+// (scripts/frame.js) in a frame. When the server reports a newer UI build, the
+// shell loads it beside the old one and swaps them at a quiet moment, so an open
+// review picks up updates without the host reloading anything.
 import { App } from '@modelcontextprotocol/ext-apps/app-with-deps';
-import { api } from '../web/api.js';
-import { encodeDecisions } from '../web/wire.js';
 
-const app = new App({ name: 'VibeReview', version: '0.1.3' }, { availableDisplayModes: ['inline', 'fullscreen'] });
-const types = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm' };
+/* global UI_HTML, UI_BUILD */
+const app = new App({ name: 'VibeReview', version: '0.1.4' }, { availableDisplayModes: ['inline', 'fullscreen'] });
+const status = document.getElementById('status');
+const frames = new Set();
+let session;
+let frame;
+let build = UI_BUILD;
+let updating = false;
 
-function disconnected() {
-  document.getElementById('loading').textContent = 'Ask your agent to reopen the review in this app.';
+const say = text => {
+  status.textContent = text;
+  status.hidden = !text;
+};
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const full = () => app.getHostContext()?.displayMode === 'fullscreen';
+
+function mount(html, resume) {
+  const host = app.getHostContext();
+  const boot = {
+    resume, notify: Boolean(app.getHostCapabilities()?.message),
+    fullscreen: Boolean(host?.availableDisplayModes?.includes('fullscreen')), full: full(),
+  };
+  const next = document.createElement('iframe');
+  next.title = 'VibeReview';
+  next.allow = 'autoplay; fullscreen';
+  next.srcdoc = html.replace('<head>', () =>
+    `<head><script>window.vibeReview=${JSON.stringify(boot).replaceAll('<', '\\u003c')}</script>`);
+  frames.add(next);
+  document.body.append(next);
+  return next;
 }
 
-app.ontoolresult = async ({ _meta }) => {
-  if (!_meta?.session) return disconnected();
-  async function call(name, input) {
-    const result = await app.callServerTool({
-      name, arguments: { ...input, session: _meta.session },
-    });
-    if (result.isError) throw new Error('Review unavailable.');
-    return result.structuredContent.value;
-  }
-  const read = request => call('review_ui', { request });
-  api.review = revision => read({ revision });
-  // Hosts show these arguments in an approval prompt. Keep it short.
-  api.commit = decisions => call('save_decisions', encodeDecisions(decisions));
-  if (app.getHostCapabilities()?.message) {
-    api.notify = async ({ reviewId, approved, rejected }) => {
-      const text = `VibeReview complete. ${approved} approved, ${rejected} rejected. Read all get_results pages for review ${reviewId}.`;
-      const result = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
-      if (result.isError) throw new Error('Message declined.');
+function fit() {
+  document.documentElement.classList.toggle('full', full());
+  if (frame && !full()) frame.style.height = (frame.contentHeight ?? 0) + 'px';
+}
+
+// Ask a frame something and wait for its answer.
+function query(target, type, timeout = 3000) {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(null), timeout);
+    target.answer = value => {
+      clearTimeout(timer);
+      target.answer = null;
+      resolve(value);
     };
+    target.contentWindow.postMessage({ vibeReview: type }, '*');
+  });
+}
+
+async function handle(method, args) {
+  if (method === 'call') {
+    const [name, input] = args;
+    const result = await app.callServerTool({ name, arguments: { ...input, session } });
+    if (result.isError) throw new Error('Review unavailable.');
+    const { value, build: latest } = result.structuredContent;
+    if (latest && latest !== build) update();
+    return value;
   }
-  // Several cards often highlight different details in the same captures.
-  const recent = new Map();
-  api.attach = async (media, name) => {
-    if (recent.has(name)) {
-      media.src = URL.createObjectURL(recent.get(name));
+  if (method === 'notify') {
+    const result = await app.sendMessage({ role: 'user', content: [{ type: 'text', text: args[0] }] });
+    if (result.isError) throw new Error('Message declined.');
+    return null;
+  }
+  if (method === 'mode') {
+    await app.requestDisplayMode({ mode: full() ? 'inline' : 'fullscreen' });
+    return null;
+  }
+  throw new Error('Unknown request.');
+}
+
+addEventListener('message', async ({ source, data }) => {
+  const from = [...frames].find(item => item.contentWindow === source);
+  if (!from || !data?.vibeReview) return;
+  const type = data.vibeReview;
+  if (type === 'request') {
+    let reply;
+    try {
+      reply = { id: data.id, value: await handle(data.method, data.args) };
+    } catch (error) {
+      reply = { id: data.id, error: error.message || 'Request failed.' };
+    }
+    from.contentWindow?.postMessage({ vibeReview: 'reply', ...reply }, '*');
+  } else if (type === 'size') {
+    from.contentHeight = data.height;
+    if (from === frame) fit();
+  } else if (type === 'ready') {
+    from.ready?.();
+  } else if (type === 'state') {
+    from.answer?.(data.state);
+  }
+});
+
+async function download() {
+  let text = '';
+  let latest;
+  while (true) {
+    const result = await app.callServerTool({ name: 'review_ui', arguments: { session, request: { ui: text.length } } });
+    if (result.isError) throw new Error('Update unavailable.');
+    const { value } = result.structuredContent;
+    // A rebuild during the download starts it over.
+    if (latest && value.build !== latest) return download();
+    latest = value.build;
+    text += value.text;
+    if (value.done) return { text, latest };
+  }
+}
+
+async function update() {
+  if (updating) return;
+  updating = true;
+  try {
+    const { text, latest } = await download();
+    // Wait until nothing is unsaved or half done, then open the same change.
+    let state;
+    while (!(state = await query(frame, 'state'))?.idle) await sleep(1000);
+    const next = mount(text, { id: state.id });
+    next.classList.add('loading');
+    const loaded = await Promise.race([new Promise(resolve => { next.ready = () => resolve(true); }), sleep(20000)]);
+    if (!loaded) {
+      next.remove();
+      frames.delete(next);
       return;
     }
-    const chunks = [];
-    let offset = 0;
-    while (true) {
-      const { data, done } = await read({ name, offset });
-      if (!media.isConnected) return;
-      const bytes = Uint8Array.fromBase64?.(data) ?? Uint8Array.from(atob(data), c => c.charCodeAt(0));
-      chunks.push(bytes);
-      offset += bytes.length;
-      if (done) break;
-    }
-    const blob = new Blob(chunks, { type: types[name.split('.').pop()] });
-    if (recent.size === 2) recent.delete(recent.keys().next().value);
-    recent.set(name, blob);
-    media.src = URL.createObjectURL(blob);
-  };
-  await import('../web/review.js');
-  if (app.getHostContext()?.availableDisplayModes?.includes('fullscreen')) {
-    const expand = document.getElementById('expand');
-    const sync = () => {
-      const full = app.getHostContext().displayMode === 'fullscreen';
-      document.documentElement.classList.toggle('inline', !full);
-      expand.setAttribute('aria-pressed', full);
-      expand.querySelector('use').setAttribute('href', 'icons.svg#' + (full ? 'minimize' : 'maximize'));
-    };
-    expand.onclick = () => app.requestDisplayMode({
-      mode: app.getHostContext().displayMode === 'fullscreen' ? 'inline' : 'fullscreen',
-    });
-    app.onhostcontextchanged = sync;
-    sync();
+    next.classList.remove('loading');
+    frame.remove();
+    frames.delete(frame);
+    frame = next;
+    build = latest;
+    fit();
+  } catch {
+    // Keep the current version; the next server reply tries again.
+  } finally {
+    updating = false;
   }
+}
+
+app.onhostcontextchanged = () => {
+  fit();
+  for (const item of frames) item.contentWindow?.postMessage({ vibeReview: 'mode', fullscreen: full() }, '*');
 };
-app.connect().catch(disconnected);
+app.ontoolresult = ({ _meta }) => {
+  if (!_meta?.session) return say('Ask your agent to reopen the review in this app.');
+  if (session) return;
+  session = _meta.session;
+  say('');
+  frame = mount(UI_HTML);
+  fit();
+};
+app.connect().catch(() => say('Ask your agent to reopen the review in this app.'));
